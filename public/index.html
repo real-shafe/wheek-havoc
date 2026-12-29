@@ -84,6 +84,8 @@ kbd { font-family: var(--mono); font-size: 0.78em; background: rgba(255,243,214,
 .cross .d { width: 4px; height: 4px; border-radius: 50%; left: -2px; top: -2px; }
 .cross .h1, .cross .h2 { width: 9px; height: 2px; top: -1px; } .cross .h1 { left: -17px; } .cross .h2 { left: 8px; }
 .cross .v1, .cross .v2 { width: 2px; height: 9px; left: -1px; } .cross .v1 { top: -17px; } .cross .v2 { top: 8px; }
+.cross.in-reach i { background: var(--hazard); box-shadow: 0 0 0 1.5px #13142c; }
+.cross.in-reach .d { width: 8px; height: 8px; left: -4px; top: -4px; transform: rotate(45deg); border-radius: 1px; }
 .hitmark { position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; margin: -17px; opacity: 0; }
 .hitmark::before, .hitmark::after { content: ""; position: absolute; left: 50%; top: 0; width: 3px; height: 100%; margin-left: -1.5px; background: linear-gradient(var(--cream) 0 30%, transparent 30% 70%, var(--cream) 70%); transform: rotate(45deg); }
 .hitmark::after { transform: rotate(-45deg); }
@@ -1896,6 +1898,7 @@ class Enemy {
     this.spin = new THREE.Vector3(); this.flank = rand(-1, 1); this.attackN = 0; this.bowlCd = 0; this.burn = 0; this.vent = 0;
     this.mats = []; this.gibs = []; this.parts = {};
     this.speedMul = opts.speedMul || 1;
+    if (this.def.fly) this.orbit = rand(0, TAU);
     ({ tech: this.buildTech, intern: this.buildIntern, drone: this.buildDrone, brute: this.buildBrute, boss: this.buildBoss })[type].call(this);
     this.rig.userData.base = this.rig.scale.x; this._c = new THREE.Vector3();
     const keep = new Set([this.parts.antBall, this.syrLiquid, this.ventGlow, this.parts.wheel, this.parts.mono, ...(this.parts.rotors || [])]);
@@ -2301,15 +2304,15 @@ class Enemy {
     const dx = P.pos.x - this.pos.x, dz = P.pos.z - this.pos.z, dist = Math.hypot(dx, dz);
     const toP = Math.atan2(dx, dz);
     this.parts.rotors.forEach((r, i) => { r.rotation.z += dt * 40; r.material.opacity = 0.2 + Math.random() * 0.15; });
-    if (this.state === 'drop') { this.state = 'chase'; this.pos.y = 9; this.orbit = rand(0, TAU); }
+    if (this.state === 'drop') { this.state = 'chase'; this.pos.y = 9; }
     this.cd -= dt; if (this.stun > 0) this.stun -= dt;
     let tx = this.pos.x, tz = this.pos.z, ty = 3.0 + Math.sin(FX.time * 2 + this.id) * 0.35;
     if (this.stun > 0 || this.hitstun > 0) { ty = Math.max(1.4, this.pos.y - 1); }
     else if (this.state === 'chase') {
       this.orbit += dt * 0.5 * this.flank;
-      const R = 8.5;
-      tx = P.pos.x - Math.sin(toP + this.orbit * 0.4) * R; tz = P.pos.z - Math.cos(toP + this.orbit * 0.4) * R;
-      if (this.cd <= 0) { this.state = 'windup'; this.stateT = 0; this.attackN++; this.mode = this.attackN % 3 === 0 ? 'dive' : 'shoot'; Sound.beep(); }
+      const R = 6.5;
+      tx = P.pos.x - Math.sin(toP + Math.sin(this.orbit) * 0.48) * R; tz = P.pos.z - Math.cos(toP + Math.sin(this.orbit) * 0.48) * R;
+      if (this.cd <= 0) { this.state = 'windup'; this.stateT = 0; this.attackN++; this.mode = this.attackN % 2 === 0 ? 'dive' : 'shoot'; Sound.beep(); }
     } else if (this.state === 'windup') {
       tx = this.pos.x; tz = this.pos.z;
       this.syrLiquid.material.color.setRGB(3 + Math.sin(this.stateT * 40) * 2, 0.4, 1.4);
@@ -2820,6 +2823,10 @@ const Player = {
     this.maxHp = 100 + SAVE.perks.fluff * 15; this.hp = this.maxHp;
     this.pos.set(0, 0, HALF - 6); this.vel.set(0, 0, 0); this.yaw = 0; this.pitch = 0;
     this.dead = false; this.deadT = 0; this.iframes = 0; this.dashing = 0; this.dashCharges = this.dashMax; this.dashRecharge = 0;
+    this.ground = this.airJumps = this.coyote = this.jumpBuf = this.flopBuf = this.dashBuf = this.punchBuf = 0;
+    this.lookDX = this.lookDY = this.stepDist = this.bobT = this.landDip = this.fallStart = this.comboT = this.punchSide = 0;
+    this.zoomHit.clear(); this.onGround = true; VM.flopping = false;
+    VM.punch.forEach(p => p.t = -1); VM.wheekT = VM.hurtT = VM.drinkT = -1; VM.vial.visible = false;
     this.giant = 0; this.eye = 1.25; this.flopping = false; this.punchCd = 0; this.hitT = -1; this.combo = 0; this.wheekCd = 0;
     this.laserFiring = false; Sound.laserOn(false); this.roll = 0;
   },
@@ -2833,7 +2840,12 @@ const Player = {
   get dashTime() { return 1.15 * (1 - 0.1 * SAVE.perks.nerves); },
   get wheekMax() { return 5 * Math.pow(0.7, this.mut.amp || 0); },
   get speed() { return 8.6 * (this.vials.zoomies > 0 ? 1.85 : 1) * (1 + this.giant * 0.3); },
-  forward(out = _v1) { return out.set(0, 0, -1).applyEuler(camera.rotation); },
+  // Aim from this input sample, independent of last frame's recoil and shake.
+  forward(out = _v1) {
+    const cp = Math.cos(this.pitch);
+    return out.set(-Math.sin(this.yaw) * cp, Math.sin(this.pitch), -Math.cos(this.yaw) * cp);
+  },
+  eyePos() { return this.pos.clone().addScaledVector(UP, this.eye); },
 
   update(dt, rdt) {
     if (this.dead) return this.updateDead(rdt);
@@ -2860,16 +2872,17 @@ const Player = {
     const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw);
     const wx = mx * cy + mz * sy, wz = -mx * sy + mz * cy; // world wish dir
     // dash
-    if (keyPressed('ShiftLeft', 'ShiftRight') || input.touch.dash) this.dash(wx, wz);
+    this.dashBuf = keyPressed('ShiftLeft', 'ShiftRight') || input.touch.dash ? 0.12 : this.dashBuf - dt;
+    if (this.dashBuf > 0 && this.dashCharges > 0 && this.dashing <= 0) { this.dash(wx, wz); this.dashBuf = 0; }
     input.touch.dash = false;
     if (this.dashing > 0) {
       this.vel.x = this.dashDir.x * 27; this.vel.z = this.dashDir.z * 27; this.vel.y = Math.max(this.vel.y, -2);
       if (Math.random() < dt * 40) FX.puff(_v1.set(this.pos.x, this.pos.y + 0.3, this.pos.z), 0xe8e2d8, 1, 0.3, 1, 0.4);
       if (this.mut.nerves) for (const e of Game.enemies) if (!e.dead && e.state !== 'drop' && e.bowlCd <= 0 && dist2(e.pos.x, e.pos.z, this.pos.x, this.pos.z) < e.def.r + 1.2) { e.bowlCd = 0.5; const d = e.damage(10 * this.mut.nerves, { dir: this.dashDir, knock: 10, up: 5 }); Game.dmgNumber(e, d, false); Sound.punch(0.7); }
     } else {
-      const sp = this.speed, k = this.onGround ? 13 : 3.2;
-      this.vel.x += (wx * sp - this.vel.x) * Math.min(1, k * dt);
-      this.vel.z += (wz * sp - this.vel.z) * Math.min(1, k * dt);
+      const sp = this.speed, blend = 1 - Math.exp(-(this.onGround ? (ml ? 20 : 26) : 5.5) * dt);
+      this.vel.x += (wx * sp - this.vel.x) * blend;
+      this.vel.z += (wz * sp - this.vel.z) * blend;
     }
     // jumping
     const space = keyPressed('Space') || input.touch.jump; input.touch.jump = false;
@@ -2878,10 +2891,12 @@ const Player = {
     this.coyote = this.onGround ? 0.11 : this.coyote - dt;
     if (this.jumpBuf > 0) {
       if (this.coyote > 0) { this.jump(this.vials.popcorn > 0 ? 14 : 11.2); }
-      else if (this.airJumps > 0 && this.vials.wings <= 0) { this.airJumps--; this.jump(10.5); FX.ring(this.pos.x, this.pos.y + 0.1, this.pos.z, 0xffffff, 1.8, 0.3); FX.puff(this.pos, 0xffffff, 5, 0.3, 2); }
+      else if (this.airJumps > 0 && this.vials.wings <= 0) { this.airJumps--; this.jump(10.5, false, true); FX.ring(this.pos.x, this.pos.y + 0.1, this.pos.z, 0xffffff, 1.8, 0.3); FX.puff(this.pos, 0xffffff, 5, 0.3, 2); }
     }
     // belly flop
-    if ((keyPressed('KeyC') || input.touch.flop) && !this.onGround && this.pos.y - this.ground > 0.7 && !this.flopping) {
+    this.flopBuf = keyPressed('KeyC') || input.touch.flop ? 0.18 : this.flopBuf - dt;
+    if (this.flopBuf > 0 && !this.onGround && this.pos.y - this.ground > 0.55 && !this.flopping) {
+      this.flopBuf = 0; this.dashing = 0;
       this.flopping = true; VM.flopping = true; this.vel.y = -38; this.vel.x *= 0.35; this.vel.z *= 0.35; Sound.whoosh(1.4); FX.fovKick += 8; Sound.squeak();
     }
     input.touch.flop = false;
@@ -2932,11 +2947,13 @@ const Player = {
       if (this.stepDist > stride) { this.stepDist = 0; this.stepSide ^= 1; if (this.giant > 0.5) this.stomp(); else Sound.step(); }
     }
     // combat
-    const lmb = input.mouseDown[0] || input.touch.punch;
+    const lmb = input.mouseDown[0] || input.mousePressed[0] || input.touch.punch;
+    // A short tap just before recovery ends should still chain into the next punch.
+    this.punchBuf = input.mousePressed[0] ? 0.145 : this.punchBuf - dt;
     this.laserFiring = this.vials.laser > 0 && lmb;
     Sound.laserOn(this.laserFiring);
-    if (this.laserFiring) this.fireLaser(dt);
-    else if (lmb && this.punchCd <= 0) this.punch();
+    if (this.laserFiring) { this.punchBuf = 0; this.fireLaser(dt); }
+    else if ((lmb || this.punchBuf > 0) && this.punchCd <= 0) { this.punchBuf = 0; this.punch(); }
     if (this.hitT >= 0) { this.hitT -= dt; if (this.hitT < 0) this.resolvePunch(this.hitHeavy); }
     if (input.mousePressed[2] || keyPressed('KeyQ', 'KeyF') || input.touch.wheek) this.wheek();
     input.touch.wheek = false;
@@ -2952,10 +2969,10 @@ const Player = {
     for (const e of Game.enemies) { if (e.dead || e.state === 'drop') continue; const d = e.center.distanceTo(camera.position); if (d < bd) { bd = d; best = e; } }
     return best;
   },
-  jump(v, popcorn = false) {
+  jump(v, popcorn = false, airJump = false) {
     this.vel.y = v; this.onGround = false; this.coyote = 0; this.jumpBuf = 0; this.fallStart = this.pos.y;
     if (popcorn) Sound.boing(); else Sound.jump();
-    this.airJumps = this.mut.springs || 0;
+    if (!airJump) this.airJumps = this.mut.springs || 0;
   },
   land(impact) {
     const drop = this.fallStart - this.pos.y;
@@ -2999,7 +3016,7 @@ const Player = {
   },
   dash(wx, wz) {
     if (this.dashCharges <= 0 || this.dashing > 0) return;
-    this.dashCharges--; this.dashing = 0.19; this.iframes = Math.max(this.iframes, 0.26);
+    this.dashCharges--; this.dashing = 0.16; this.iframes = Math.max(this.iframes, 0.26);
     if (Math.hypot(wx, wz) < 0.1) { this.forward(_v1); wx = _v1.x; wz = _v1.z; }
     const l = Math.hypot(wx, wz) || 1; this.dashDir.set(wx / l, 0, wz / l);
     FX.fovKick += 12; Sound.dash(); FX.puff(_v1.set(this.pos.x, this.pos.y + 0.2, this.pos.z), 0xffffff, 6, 0.35, 3, 0.5);
@@ -3014,31 +3031,40 @@ const Player = {
     this.punchCd = heavy ? this.atk * 1.55 : this.atk;
     const side = heavy ? 0 : this.punchSide; if (!heavy) this.punchSide ^= 1;
     VM.startPunch(side, dur, heavy);
-    this.hitT = dur * (heavy ? 0.4 : 0.36); this.hitHeavy = heavy;
+    this.hitT = dur * (heavy ? 0.35 : 0.29); this.hitHeavy = heavy;
     Sound.whoosh(heavy ? 1.5 : 1);
-    // step-in lunge toward nearby targets
-    const f = this.forward(_v1); const target = this.nearestEnemy(this.reach * 1.8);
-    if (target && this.onGround) { this.vel.x += f.x * (heavy ? 7 : 4); this.vel.z += f.z * (heavy ? 7 : 4); }
-  },
-  resolvePunch(heavy) {
-    const eye = camera.position, dir = this.forward(new THREE.Vector3());
-    const reach = this.reach + (heavy ? 0.6 : 0), cone = heavy ? 0.55 : 0.66;
-    const cands = [];
-    for (const e of Game.enemies) {
-      if (e.removed || (e.state === 'drop' && e.pos.y > 2)) continue;
-      let tp;
-      if (e.def.fly || e.state === 'ragdoll') tp = e.center.clone();
-      else {
-        const hd = dist2(e.pos.x, e.pos.z, eye.x, eye.z);
-        const y = clamp(eye.y + dir.y / Math.max(0.2, Math.hypot(dir.x, dir.z)) * hd, e.pos.y + 0.2, e.pos.y + e.def.h - 0.1);
-        tp = new THREE.Vector3(e.pos.x, y, e.pos.z);
+    // Close a small gap against the target under the reticle. Never drag a retreating player forward.
+    if (this.onGround && this.dashing <= 0 && !keyHeld('KeyS', 'ArrowDown') && input.touch.my < 0.1) {
+      const target = this.punchTargets(heavy, 0.65)[0];
+      if (target && target.d > 1.45 && target.dot > 0.78) {
+        const step = clamp((target.d - 1.45) * 6, 0, 10);
+        const dir = target.tp.sub(this.pos).setY(0).normalize();
+        this.vel.addScaledVector(dir, step);
       }
-      const v = tp.clone().sub(eye); const d = v.length() - e.def.r;
+    }
+  },
+  punchTargets(heavy = false, buffer = 0) {
+    const eye = this.eyePos(), dir = this.forward(V3());
+    const reach = this.reach + (heavy ? 0.6 : 0) + buffer;
+    const cone = heavy ? 0.55 : 0.66, cands = [];
+    for (const e of Game.enemies) {
+      if (e.dead || e.removed || (e.state === 'drop' && e.pos.y > 2)) continue;
+      const hd = dist2(e.pos.x, e.pos.z, eye.x, eye.z);
+      if (hd > reach + e.def.r) continue;
+      const aimY = eye.y + dir.y * hd / Math.max(0.2, Math.hypot(dir.x, dir.z));
+      const tp = e.def.fly ? e.center.clone() : V3(e.pos.x, clamp(aimY, e.pos.y + 0.2, e.pos.y + e.def.h - 0.1), e.pos.z);
+      const v = tp.clone().sub(eye), d = v.length() - e.def.r;
       if (d > reach) continue;
       const dot = v.normalize().dot(dir);
-      if (dot < cone && d > 0.6) continue;
-      cands.push({ e, d, tp, dot });
+      if (dot < (d < 0.8 ? 0.18 : cone) || World.raycast(eye, v, d + 0.01) < d) continue;
+      cands.push({ e, d, tp, dot, score: d + (1 - dot) * 2.5 });
     }
+    return cands.sort((a,b) => a.score - b.score);
+  },
+  resolvePunch(heavy) {
+    const eye = this.eyePos(), dir = this.forward(V3());
+    const reach = this.reach + (heavy ? 0.6 : 0), cone = heavy ? 0.55 : 0.66;
+    const cands = this.punchTargets(heavy);
     // hydrogen tanks
     for (const t of Game.tanks) {
       if (t.exploded) continue;
@@ -3052,7 +3078,6 @@ const Player = {
       if (d < reach + 0.8 && v.normalize().dot(dir) > 0.45) Projectiles.reflect(p, dir);
     }
     if (!cands.length) { if (heavy) { FX.shake(0.05); } return; }
-    cands.sort((a, b) => a.d - b.d);
     const maxT = heavy ? 6 : 3;
     let anyCrit = false, killed = 0;
     cands.slice(0, maxT).forEach((c, i) => {
@@ -3064,7 +3089,7 @@ const Player = {
       if (e.def.fly) hdir.y = dir.y;
       const up = (heavy ? 6.5 : 2) + Math.max(0, this.pitch) * 9;
       const wasAlive = !e.dead;
-      const dealt = e.damage(dmg, { dir: hdir, knock: this.knock * (heavy ? 1.9 : 0.62) * (crit ? 1.5 : 1), up, crit, heavy, source: 'punch', overkill: dmg - e.hp });
+      const dealt = e.damage(dmg, { dir: hdir, knock: this.knock * (heavy ? 1.9 : 0.4) * (crit ? 1.5 : 1), up, crit, heavy, source: 'punch', overkill: dmg - e.hp });
       if (wasAlive) Game.dmgNumber(e, dealt, crit);
       if (wasAlive && e.dead) killed++;
       // contact fx
@@ -3084,7 +3109,7 @@ const Player = {
       Game.addCombo();
     });
     const big = heavy || anyCrit;
-    FX.hitstop(big ? (heavy ? 0.095 : 0.075) : 0.045 + Math.min(0.03, cands.length * 0.006) + killed * 0.012);
+    FX.hitstop(big ? (heavy ? 0.062 : 0.045) : 0.019 + Math.min(0.016, cands.length * 0.003 + killed * 0.006));
     FX.shake(heavy ? 0.32 : anyCrit ? 0.24 : 0.14);
     FX.kick.pitch += heavy ? 0.035 : 0.015; FX.kick.yaw += rand(-0.012, 0.012); FX.kick.roll += (this.punchSide ? 1 : -1) * (heavy ? 0.03 : 0.015);
     FX.fovKick -= heavy ? 4 : 2; Game.chroma = Math.max(Game.chroma, big ? 1 : 0.4);
@@ -3117,7 +3142,7 @@ const Player = {
     const amp = this.mut.amp || 0, range = 8.5 * (1 + 0.5 * amp) * (1 + this.giant), dir = this.forward(new THREE.Vector3());
     VM.wheekT = 0; Sound.wheek(true);
     FX.shake(0.32); Game.chroma = 1.4; FX.fovKick += 6;
-    const eye = camera.position;
+    const eye = this.eyePos();
     for (let i = 0; i < 4; i++) setTimeout(() => { const p = eye.clone().addScaledVector(dir, 3 + i * 2); FX.ring(p.x, p.y, p.z, 0xfff4c4, 1.1 + i * 0.9, 0.3, 0.4, dir, 0.55); }, i * 60);
     Game.shout('WHEEEEK!');
     let n = 0;
@@ -3138,7 +3163,7 @@ const Player = {
   },
   fireLaser(dt) {
     const dir = this.forward(new THREE.Vector3());
-    const eye = camera.position.clone();
+    const eye = this.eyePos();
     const tWorld = World.raycast(eye, dir, 45);
     const end = eye.clone().addScaledVector(dir, tWorld);
     const dps = 78 * (this.dmg / 12);
@@ -3316,7 +3341,9 @@ const Game = {
   /* ---------- title */
   initTitle() {
     this.state = 'title';
-    this.clearEntities();
+    this.clearEntities(); clearInput();
+    this.vacuum = false; this.hintShowing = false; this.hintQueue.length = 0; this.hintT = 0;
+    $('objective').classList.add('hidden');
     World.build(0);
     if (!this.pig) this.pig = buildPig();
     scene.add(this.pig); this.pig.position.set(0, 0, HALF - 6); this.pig.rotation.y = Math.PI; this.pig.visible = true;
@@ -3372,8 +3399,16 @@ const Game = {
     this.stats = { kills: 0, vials: 0, bestCombo: 0, damage: 0 };
     Player.reset(); Player.pos.set(0, 0, HALF - 6); Player.yaw = 0; Player.pitch = 0;
     this.pig.visible = false;
-    // the watching robots join the fight
-    this.titleBots.forEach((e, i) => { e.state = 'chase'; e.cd = 2; e.pos.x = [-4, 4.5, 1.5, -2][i]; e.pos.z = HALF - [13, 14, 15, 12][i]; this.enemies.push(e); });
+    // Only the three ground units count toward wave one. The drone debuts in wave three.
+    const marks = [[-3.6, 6], [3.8, 4], [0, 7]];
+    for (const e of this.titleBots) {
+      if (e.def.fly) { e.remove(); continue; }
+      const [x,z] = marks[this.enemies.length];
+      e.pos.set(x, 0, z);
+      e.yaw = e.group.rotation.y = Math.atan2(-x, Player.pos.z - z);
+      e.state = 'chase'; e.stateT = 0; e.cd = 2;
+      this.enemies.push(e);
+    }
     this.titleBots = [];
     this.spawnTanks();
     VM.root.visible = true;
@@ -3412,7 +3447,11 @@ const Game = {
       this.announce(`WAVE ${i + 1}`, 'Incoming: ' + kinds.join(', '), '#fff3d6', 2);
       Music.setIntensity(1);
     }
-    if (this.sector === 0 && i === 0) { this.hint('CLICK TO PUNCH · HOLD TO COMBO · EVERY 3RD HIT IS A DOUBLE-PAW SMASH', 6, 'punch'); this.hint('RIGHT-CLICK OR Q: WHEEK SHOUT. STUNS EVERYTHING IN FRONT OF YOU', 5, 'wheek'); this.hint('SHIFT TO DASH · SPACE TO JUMP · C IN MID-AIR TO BELLY FLOP', 5, 'move'); }
+    if (this.sector === 0 && i === 0) {
+      this.hint(isTouch ? 'HOLD PUNCH AND DRAG TO AIM' : 'HOLD CLICK TO COMBO  ·  GOLD CROSSHAIR MEANS IN REACH', 4, 'punch');
+      this.hint(isTouch ? 'WHEEK TO STUN ROBOTS' : 'Q  /  RIGHT CLICK    STUN ROBOTS WITH A WHEEK', 4, 'wheek');
+      this.hint(isTouch ? 'TAP FLOP IN MID-AIR' : 'SHIFT  DASH    ·    SPACE  JUMP    ·    C  BELLY FLOP IN AIR', 4, 'move');
+    }
   },
   spawnBoss() {
     const b = new Enemy('boss', 0, -6, { y: 22 }); b.vel.y = -5;
@@ -3494,7 +3533,7 @@ const Game = {
   },
   onPlayerDeath() { this.endT = 0; this.state = 'dying'; Sound.laserOn(false); Music.setIntensity(-1); },
   endRun(won) {
-    this.state = 'end'; exitLock();
+    this.state = 'end'; exitLock(); clearInput();
     const seeds = this.runSeeds; SAVE.seeds += seeds; SAVE.bestKills = Math.max(SAVE.bestKills, this.stats.kills);
     SAVE.bestSector = Math.max(SAVE.bestSector, this.sector + (won ? 1 : 0)); persist();
     $('endKick').textContent = won ? 'RESEARCH CONCLUSION: MORE LETTUCE WAS REQUIRED' : 'EXPERIMENT TERMINATED · ATTITUDE SURVIVES';
@@ -3608,7 +3647,7 @@ const Game = {
 
   /* ---------- cards */
   openCards() {
-    this.state = 'cards'; exitLock();
+    this.state = 'cards'; exitLock(); clearInput();
     const avail = MUTATIONS.filter((m) => (Player.mut[m.id] || 0) < m.max);
     const choices = []; const pool = avail.slice();
     while (choices.length < 3 && pool.length) choices.push(pool.splice(randi(0, pool.length - 1), 1)[0]);
@@ -3633,7 +3672,7 @@ const Game = {
     Player.mut[m.id] = (Player.mut[m.id] || 0) + 1;
     if (m.id === 'vitc') { Player.maxHp += 25; Player.heal(Player.maxHp * 0.5); }
     if (m.id === 'nerves') { Player.dashCharges = Player.dashMax; this.buildPips(); }
-    this.pending--; Sound.vial(); this.flash(0x8dff4a, 0.3);
+    this.choices = null; this.pending--; Sound.vial(); this.flash(0x8dff4a, 0.3);
     $('cards').classList.add('hidden'); Sound.muffle(false);
     if (this.pending > 0) { setTimeout(() => this.openCards(), 180); return; }
     this.state = 'play'; requestLock();
@@ -3695,7 +3734,7 @@ const Game = {
     this.phaseT += dt;
     const alive = this.enemies.filter((e) => !e.dead).length;
     switch (this.phase) {
-      case 'intro': if (this.phaseT > 2.0) this.startWave(0); break;
+      case 'intro': if (this.phaseT > 1.6) this.startWave(0); break;
       case 'countdown': if (this.phaseT > 1.4) this.startWave(this.wave + 1); break;
       case 'fight': {
         this.spawnT -= dt;
@@ -3740,11 +3779,11 @@ const Game = {
     FX.fovKick = damp(FX.fovKick, 0, 5, rdt);
     P.landDip = damp(P.landDip, 0, 9, rdt);
     const hsp = Math.hypot(P.vel.x, P.vel.z), moving = P.onGround && hsp > 1;
-    const bobAmp = moving ? Math.min(1, hsp / 8.6) * (P.giant > 0.5 ? 0.16 : 0.045) : 0;
+    const bobAmp = moving ? Math.min(1, hsp / 8.6) * (P.giant > 0.5 ? 0.085 : 0.023) * SAVE.settings.shake : 0;
     const bobY = Math.sin(P.bobT * (P.giant > 0.5 ? 1.85 : 5.8)) * bobAmp;
     const rightX = Math.cos(P.yaw), rightZ = -Math.sin(P.yaw);
     const lat = (P.vel.x * rightX + P.vel.z * rightZ) / 9;
-    const strafeRoll = -lat * 0.03;
+    const strafeRoll = -clamp(lat, -1, 1) * 0.018 * SAVE.settings.shake;
     camera.position.set(P.pos.x + sh * 0.12 * n2, P.pos.y + P.eye + bobY - P.landDip + sh * 0.12 * n1, P.pos.z + sh * 0.12 * n3);
     camera.rotation.set(P.pitch + FX.kick.pitch + sh * 0.045 * n2, P.yaw + FX.kick.yaw + sh * 0.045 * n1, strafeRoll + FX.kick.roll + sh * 0.06 * n3 + P.roll);
     let fov = SAVE.settings.fov + FX.fovKick + (P.vials.zoomies > 0 ? 14 : 0) + P.giant * 6;
@@ -3817,7 +3856,9 @@ const Game = {
       $('objArrow').style.transform = `rotate(${-rel}rad)`;
     }
     // crosshair spread
-    const spread = P.punchCd > 0 ? 1.35 : 1;
+    const ready = P.vials.laser <= 0 && P.punchTargets().length > 0;
+    set('inReach', ready, v => $('cross').classList.toggle('in-reach', v));
+    const spread = P.punchCd > 0 ? 1.25 : ready ? 0.78 : 1;
     if (h.spread !== spread) { h.spread = spread; $('cross').style.transform = `scale(${spread})`; }
     // hints
     if (this.hintT <= 0 && this.hintQueue.length) { const q = this.hintQueue.shift(); $('hint').textContent = q.text; $('hint').style.opacity = 1; this.hintT = q.dur; this.hintShowing = true; }
@@ -3836,7 +3877,7 @@ function lockFail() {
 function requestLock() {
   if (isTouch || input.lockFailed || document.pointerLockElement === canvasEl) return;
   let r = null;
-  try { r = canvasEl.requestPointerLock({ unadjustedMovement: true }); } catch (e) { r = null; }
+  try { r = canvasEl.requestPointerLock({ unadjustedMovement: true }); } catch (e) { lockFail(); return; }
   if (r && r.then) {
     input.promiseLock = true;
     r.catch(() => { let r2 = null; try { r2 = canvasEl.requestPointerLock(); } catch (e) { lockFail(); return; } if (r2 && r2.catch) r2.catch(lockFail); });
@@ -3851,11 +3892,17 @@ document.addEventListener('pointerlockchange', () => {
 });
 document.addEventListener('pointerlockerror', () => { if (!input.promiseLock) lockFail(); });
 
+function clearInput() {
+  input.keys.clear(); input.pressed.clear(); input.mouseDown.fill(false); input.mousePressed.fill(false);
+  input.dx = input.dy = Player.punchBuf = Player.flopBuf = Player.dashBuf = Player.jumpBuf = 0;
+  input.touch = { mx: 0, my: 0 };
+  input.resetTouch?.();
+}
 function pauseGame(why) {
   if (Game.state !== 'play') return;
   if (window.__wheek && window.__wheek.debug) console.log('pause:', why, new Error().stack.split('\n').slice(1, 4).join(' | '));
   Game.state = 'pause'; exitLock();
-  input.keys.clear(); input.mouseDown.fill(false); Sound.laserOn(false);
+  clearInput(); Sound.laserOn(false);
   const muts = Object.entries(Player.mut).map(([k, n]) => { const m = MUTATIONS.find((x) => x.id === k); return m ? `${m.name}${n > 1 ? ' ×' + n : ''}` : ''; }).filter(Boolean);
   $('pauseMuts').textContent = muts.length ? 'Mutations: ' + muts.join(' · ') : 'Mutations: none yet. Just attitude.';
   $('pause').classList.remove('hidden'); Sound.muffle(true);
@@ -3918,8 +3965,14 @@ if (isTouch) {
   }, { passive: false });
   const endT = (e) => { for (const t of e.changedTouches) { if (t.identifier === stickId) { stickId = null; input.touch.mx = input.touch.my = 0; stick.style.display = 'none'; knob.style.transform = ''; } if (t.identifier === lookId) lookId = null; } };
   addEventListener('touchend', endT); addEventListener('touchcancel', endT);
+  // The attacking thumb can steer while the other thumb keeps moving.
+  $('tPunch').addEventListener('touchstart', e => {
+    if (lookId !== null) return;
+    const t = e.changedTouches[0]; lookId = t.identifier; lx = t.clientX; ly = t.clientY;
+  }, { passive: true });
   const btn = (id, down, up) => { const b = $(id); b.addEventListener('touchstart', (e) => { e.preventDefault(); e.stopPropagation(); Sound.init(); down(); }, { passive: false }); if (up) { b.addEventListener('touchend', (e) => { e.preventDefault(); up(); }); b.addEventListener('touchcancel', up); } };
-  btn('tPunch', () => (input.touch.punch = true), () => (input.touch.punch = false));
+  input.resetTouch = () => { stickId = lookId = null; stick.style.display = 'none'; knob.style.transform = ''; };
+  btn('tPunch', () => { input.touch.punch = input.mousePressed[0] = true; }, () => (input.touch.punch = false));
   btn('tJump', () => { input.touch.jump = true; input.touch.jumpHeld = true; }, () => (input.touch.jumpHeld = false));
   btn('tDash', () => (input.touch.dash = true));
   btn('tWheek', () => (input.touch.wheek = true));
