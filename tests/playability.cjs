@@ -110,6 +110,54 @@ async function combatFeedback(browser) {
   await page.close();
 }
 
+// Reactive Spines can kill an enemy in the middle of its own attack. It has to stay dead,
+// and the fight has to go on.
+async function deathIsFinal(browser) {
+  const page = await boot(browser);
+  const result = await page.evaluate(() => {
+    const {Game:G,Player:P,World,sim} = window.__wheek;
+    World.colliders = [];
+    const ready = () => {
+      G.clearEntities(); G.state = 'play'; G.phase = 'idle'; G.pending = 0;
+      P.mut = {thorns:1}; P.hp = P.maxHp = 1000; P.iframes = P.dashing = 0;
+      P.pos.set(0,0,0); P.vel.set(0,0,0);
+    };
+    const attack = (e,z,state,more) => Object.assign(e,{hp:20,state,stateT:0,hitDone:false,stun:0,hitstun:0},more) && e.pos.set(0,e.def.fly ? 1.9 : 0,z);
+
+    ready();
+    const wasp = G.spawnEnemy('drone');
+    attack(wasp,-2.5,'dive');
+    sim(4);
+    const hp = P.hp;
+    sim(10);
+    const waspResult = {dead:wasp.dead,gone:!!wasp.removed,stillHurts:P.hp<hp};
+
+    // The charge connects in the same frame that it runs out.
+    let brutes = 0;
+    for (let i=0;i<12;i++) {
+      ready();
+      const brute = G.spawnEnemy('brute');
+      attack(brute,-1.8,'charge',{mode:'charge',stateT:1.3,chargeYaw:0});
+      sim(4);
+      if (brute.dead && brute.removed) brutes++;
+    }
+
+    // The boss reaches the player in the same frame that it hits a wall.
+    ready();
+    G.spawnBoss();
+    const boss = G.boss;
+    attack(boss,-3.2,'attack',{mode:'charge',stateT:0.2,chargeYaw:0,enraged:true,hitWall:true});
+    sim(10);
+    return {wasp:waspResult,brutes,boss:{dead:boss.dead,gone:!!boss.removed,fightOver:G.phase!=='boss'}};
+  });
+  assert.deepEqual(result,{
+    wasp:{dead:true,gone:true,stillHurts:false},
+    brutes:12,
+    boss:{dead:true,gone:true,fightOver:true},
+  });
+  await page.close();
+}
+
 async function progression(browser) {
   const page = await boot(browser);
   const opening = await page.evaluate(() => {
@@ -174,7 +222,7 @@ async function progression(browser) {
     args:['--enable-unsafe-swiftshader']
   });
   try {
-    for (const test of [inputs,touchInputs,combatFeedback,progression]) {
+    for (const test of [inputs,touchInputs,combatFeedback,deathIsFinal,progression]) {
       await test(browser);
       console.log(test.name,'passed');
     }
