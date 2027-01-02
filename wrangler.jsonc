@@ -1,9 +1,17 @@
-// Static-files Worker: serves public/ at wheek-havoc.shafe.dev
+// Static-files Worker: serves public/ at pipsqueak-peril.shafe.dev
+// and redirects ps-peril.shafe.dev & wheek-havoc.shafe.dev to pipsqueak-peril.shafe.dev
 {
   "name": "wheek-havoc",
+  "main": "src/worker.js",
   "compatibility_date": "2025-07-15",
-  "assets": { "directory": "./public" },
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
   "routes": [
+    { "pattern": "pipsqueak-peril.shafe.dev", "custom_domain": true },
+    { "pattern": "ps-peril.shafe.dev", "custom_domain": true },
     { "pattern": "wheek-havoc.shafe.dev", "custom_domain": true }
   ]
 }

@@ -144,7 +144,8 @@ async function progression(browser) {
         if (!G.choices) { await new Promise(resolve => setTimeout(resolve,210)); continue; }
         G.pickCard(0);
       }
-      if (G.phase === 'exit') P.pos.set(0,0,-20);
+      if (G.phase === 'pre_breach') P.pos.set(0,0,-14);
+      if (G.phase === 'exit') P.pos.set(0,0,-26);
       if (G.phase === 'fight' || G.phase === 'boss') waves.add(G.sector*10+G.wave);
       for (const e of G.enemies) {
         if (!e.pos.toArray().every(Number.isFinite)) throw new Error('Non-finite '+e.type);
