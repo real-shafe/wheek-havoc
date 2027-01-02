@@ -16,11 +16,13 @@ import { Enemy } from '../entities/enemy.js';
 import { Player } from '../player/player.js';
 import { makeChamber, lightSet } from './chamber.js';
 import { Game } from '../game/game.js';
+import { smooth, clamp } from '../math.js';
 
 export const Title = {
   bots: [],
   t: 0,
   chamber: null,
+  introT: 0,
   startFov: 0,
   startOffset: [0, 0],
   startPos: null, // the camera when a run starts
@@ -81,6 +83,35 @@ export const Title = {
     this.renderStats();
     Player.reset();
     FX.reset();
+  },
+  leave() {
+    this.introT = 0;
+    this.startFov = camera.fov;
+    this.startOffset = camera.projectionMatrix.elements.slice(8, 10);
+    this.startPos = camera.position.clone();
+    document.body.style.cursor = '';
+    $('title').classList.add('hidden');
+  },
+  // A quick lens push and shutter cut avoids rotating through the hero mesh. Returns true when it is over.
+  updateIntro(rdt) {
+    this.introT += rdt;
+    const k = reducedMotion.matches ? 1 : smooth(clamp(this.introT / 0.44, 0, 1));
+    animatePig(Game.pig, rdt, (this.t += rdt));
+    camera.position.copy(this.startPos);
+    camera.position.z += 1.15 * k;
+    camera.fov = this.startFov * (1 - 0.19 * k);
+    this.offsetLens(-this.startOffset[0] * (1 - k), -this.startOffset[1] * (1 - k));
+    const curtain = $('fade');
+    curtain.style.transition = 'none';
+    curtain.style.opacity = smooth(clamp((k - 0.38) / 0.48, 0, 1));
+    if (k < 1) return false;
+    camera.rotation.set(0, 0, 0);
+    camera.fov = SAVE.settings.fov;
+    camera.updateProjectionMatrix();
+    curtain.classList.add('intro');
+    curtain.style.opacity = '';
+    curtain.style.transition = '';
+    return true;
   },
   renderStats() {
     $('titleStats').innerHTML =

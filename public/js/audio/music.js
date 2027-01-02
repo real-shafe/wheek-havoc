@@ -6,7 +6,6 @@ export const Music = (() => {
     step = 0,
     nextT = 0,
     intensity = 0,
-    attached = false,
     bpm = 128;
   // progression: Dm | Bb | Gm | A  (the A major is the campy dramatic turn)
   const roots = [38, 34, 31, 33];
@@ -46,15 +45,7 @@ export const Music = (() => {
     [56, 81, 8],
   ];
   let loopCount = 0;
-  let thereminOsc = null,
-    thereminGain = null;
 
-  function attach() {
-    attached = true;
-  }
-  function dest() {
-    return Sound.ctx && Sound.ctx.destination ? undefined : undefined;
-  }
   function stepDur() {
     return 60 / bpm / 4;
   }
@@ -185,7 +176,6 @@ export const Music = (() => {
     });
   }
   return {
-    attach,
     setIntensity,
     start,
     setDest,

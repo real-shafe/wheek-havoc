@@ -255,7 +255,7 @@ export const Paws = {
           let ex,
             ey,
             ez,
-            erx = -0.95,
+            erx,
             ery = -side * 0.08,
             erz = -side * 0.25;
           if (pp.heavy) {

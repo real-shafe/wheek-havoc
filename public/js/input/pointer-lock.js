@@ -18,26 +18,22 @@ function lockFail() {
 
 export function requestLock() {
   if (isTouch || input.lockFailed || document.pointerLockElement === canvas) return;
-  let r = null;
+  // Ask for raw mouse movement first. Where that is refused, ask again without it.
+  let r;
   try {
     r = canvas.requestPointerLock({ unadjustedMovement: true });
-  } catch (e) {
-    lockFail();
-    return;
+  } catch {
+    return lockFail();
   }
-  if (r && r.then) {
-    input.promiseLock = true;
-    r.catch(() => {
-      let r2 = null;
-      try {
-        r2 = canvas.requestPointerLock();
-      } catch (e) {
-        lockFail();
-        return;
-      }
-      if (r2 && r2.catch) r2.catch(lockFail);
-    });
-  } else input.promiseLock = false;
+  input.promiseLock = !!(r && r.then);
+  if (!input.promiseLock) return;
+  r.catch(() => {
+    try {
+      canvas.requestPointerLock()?.catch?.(lockFail);
+    } catch {
+      lockFail();
+    }
+  });
 }
 
 export function exitLock() {

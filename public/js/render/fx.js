@@ -14,6 +14,7 @@ export const FX = {
   freeze: 0,
   slowT: 0,
   slowScale: 1,
+  timeScale: 1,
   kick: { pitch: 0, yaw: 0, roll: 0 },
   fovKick: 0,
   time: 0,

@@ -13,181 +13,203 @@ import { Player } from '../player/player.js';
 import { spawnEnemy, onBossDead } from '../game/waves.js';
 import { Game } from '../game/game.js';
 
+// Where the boss wants to go this frame.
+const go = { speed: 0, face: 0 };
+const ATTACKS = { slam, beakers, summon, spin, charge };
+const SHOUTS = {
+  slam: 'PRESSURE SLAM!',
+  beakers: 'ACID VOLLEY!',
+  summon: 'DEPLOYING INTERNS!',
+  charge: 'STERILIZE!',
+  spin: 'STEAM VENT!',
+};
+const WINDUP = { slam: 1.05, beakers: 0.7, summon: 0.8, spin: 0.6, charge: 0.9 };
+
 export function updateBoss(boss, dt) {
-  const P = Player,
-    d = boss.def;
-  const dx = P.pos.x - boss.pos.x,
-    dz = P.pos.z - boss.pos.z,
+  const d = boss.def;
+  const dx = Player.pos.x - boss.pos.x,
+    dz = Player.pos.z - boss.pos.z,
     dist = Math.hypot(dx, dz),
     toP = Math.atan2(dx, dz);
   const phase2 = boss.hp < boss.maxHp * 0.5;
-  if (phase2 && !boss.enraged) {
-    boss.enraged = true;
-    Sound.bossRoar();
-    FX.shake(0.6);
-    Hud.announce('PHASE TWO', 'Pressure critical. Watch the steam.', '#ff2e4d');
-    boss.setFace(FACE.angry);
-    boss.state = 'roar';
-    boss.stateT = 0;
-  }
+  if (phase2 && !boss.enraged) enrage(boss);
   boss.cd -= dt;
   boss.vent -= dt;
   boss.ventGlow.material.color.setRGB(boss.vent > 0 ? 5 + Math.sin(FX.time * 30) * 2 : 1.2, boss.vent > 0 ? 1.2 : 0.4, 0.2);
   boss.parts.wheel.rotation.z += dt * (boss.vent > 0 ? 20 : 1.5);
   if (Math.random() < dt * (boss.vent > 0 ? 30 : 4)) FX.puff(_v1.set(boss.pos.x, boss.pos.y + 6.3, boss.pos.z), 0xffffff, 1, 0.5, 1.5, 1.2);
-  let want = 0,
-    wantYaw = toP;
-  switch (boss.state) {
-    case 'drop':
-      boss.vel.y -= 30 * dt;
-      boss.pos.y += boss.vel.y * dt;
-      if (boss.pos.y <= 0) {
-        boss.pos.y = 0;
-        boss.state = 'roar';
-        boss.stateT = 0;
-        FX.shake(1);
-        Sound.explosion(1.5);
-        FX.dust(boss.pos.x, boss.pos.z, 30, 3);
-        FX.ring(boss.pos.x, 0.1, boss.pos.z, 0xff2e4d, 12, 0.7);
-        Sound.bossRoar();
-        boss.setFace(FACE.angry);
-      }
-      return;
-    case 'roar':
-      if (boss.stateT > 1.6) {
-        boss.state = 'chase';
-        boss.cd = 1;
-        boss.setFace(boss.enraged ? FACE.angry : FACE.calm);
-      }
-      break;
-    case 'chase':
-      want = d.speed * (phase2 ? 1.3 : 1);
-      if (dist < 5) want = 0;
-      if (boss.cd <= 0) {
-        const opts = dist < 6.5 ? ['spin', 'slam'] : ['slam', 'beakers', 'beakers', 'summon'];
-        if (phase2 && dist > 7) opts.push('charge');
-        if (Game.enemies.length > 9) opts.splice(opts.indexOf('summon'), opts.includes('summon') ? 1 : 0);
-        let m = pick(opts);
-        if (m === boss.lastMove && Math.random() < 0.6) m = pick(opts);
-        boss.lastMove = m;
-        boss.state = 'windup';
-        boss.mode = m;
-        boss.stateT = 0;
-        boss.chargeYaw = toP;
-        if (m === 'summon') Sound.whistle();
-        else Sound.beep();
-        if (m === 'slam') bossBark('PRESSURE SLAM!');
-        else if (m === 'beakers') bossBark('ACID VOLLEY!');
-        else if (m === 'summon') bossBark('DEPLOYING INTERNS!');
-        else if (m === 'charge') bossBark('STERILIZE!');
-        else bossBark('STEAM VENT!');
-      }
-      break;
-    case 'windup': {
-      const wu = { slam: 1.05, beakers: 0.7, summon: 0.8, spin: 0.6, charge: 0.9 }[boss.mode] * (phase2 ? 0.8 : 1);
-      if (boss.mode === 'charge' && boss.stateT < wu * 0.7) boss.chargeYaw = toP;
-      if (boss.mode === 'charge') wantYaw = boss.chargeYaw;
-      if (boss.stateT > wu) {
-        boss.state = 'attack';
-        boss.stateT = 0;
-        boss.hitDone = false;
-        boss.shots = 0;
-      }
-      break;
+  if (boss.state === 'drop') return dropIn(boss, dt);
+  go.speed = 0;
+  go.face = toP;
+  if (boss.state === 'roar') {
+    if (boss.stateT > 1.6) {
+      boss.state = 'chase';
+      boss.cd = 1;
+      boss.setFace(boss.enraged ? FACE.angry : FACE.calm);
     }
-    case 'attack':
-      if (boss.mode === 'slam') {
-        if (!boss.hitDone && boss.stateT > 0.1) {
-          boss.hitDone = true;
-          Sound.explosion(1.2);
-          FX.shake(0.7);
-          FX.dust(boss.pos.x, boss.pos.z, 24, 3);
-          const n = phase2 ? 3 : 2;
-          for (let i = 0; i < n; i++) Shockwaves.add(boss.pos.x, boss.pos.z, 13 + i * 2, 26, d.dmg * 0.75, i * 0.45);
-        }
-        if (boss.stateT > 1.0) {
-          boss.state = 'chase';
-          boss.cd = 2.6 * (phase2 ? 0.7 : 1);
-          boss.vent = 2.6;
-          floatText(_v1.set(boss.pos.x, 7.6, boss.pos.z).clone(), 'VENTING! ×2 DMG', 'word', { color: '#ff8a1f', life: 1.4 });
-          Sound.hiss();
-        }
-      } else if (boss.mode === 'beakers') {
-        const total = phase2 ? 7 : 4;
-        if (boss.stateT > boss.shots * 0.22 && boss.shots < total) {
-          boss.shots++;
-          const tx = P.pos.x + (boss.shots === 1 ? P.vel.x * 0.6 : rand(-5, 5)),
-            tz = P.pos.z + (boss.shots === 1 ? P.vel.z * 0.6 : rand(-5, 5));
-          Projectiles.lob(_v1.set(boss.pos.x, 5.5, boss.pos.z), clamp(tx, -HALF + 2, HALF - 2), clamp(tz, -HALF + 2, HALF - 2), 1.1);
-          Sound.whoosh(0.5);
-        }
-        if (boss.shots >= total && boss.stateT > total * 0.22 + 0.4) {
-          boss.state = 'chase';
-          boss.cd = 2.2 * (phase2 ? 0.7 : 1);
-        }
-      } else if (boss.mode === 'summon') {
-        if (!boss.hitDone) {
-          boss.hitDone = true;
-          const n = phase2 ? 5 : 4;
-          for (let i = 0; i < n; i++) spawnEnemy(i % 2 ? 'intern' : 'tech', true);
-        }
-        if (boss.stateT > 0.8) {
-          boss.state = 'chase';
-          boss.cd = 3;
-        }
-      } else if (boss.mode === 'spin') {
-        boss.group.rotation.y += dt * 14;
-        wantYaw = boss.group.rotation.y;
-        if (Math.random() < dt * 40) {
-          const a = rand(0, TAU);
-          FX.puff(_v1.set(boss.pos.x + Math.cos(a) * 3, 2, boss.pos.z + Math.sin(a) * 3), 0xffffff, 1, 0.8, 4, 0.6);
-        }
-        if (dist < 6 && P.pos.y < 3 && (boss.spinHitT = (boss.spinHitT || 0) - dt) <= 0) {
-          boss.spinHitT = 0.5;
-          P.hurt(10, boss, 14);
-        }
-        if (boss.stateT > 1.6) {
-          boss.state = 'chase';
-          boss.cd = 1.8;
-          boss.vent = 1.8;
-          Sound.hiss();
-        }
-      } else if (boss.mode === 'charge') {
-        wantYaw = boss.chargeYaw;
-        want = 17;
-        if (!boss.hitDone && dist < d.r + 1.2) {
-          boss.hitDone = true;
-          P.hurt(d.dmg, boss, 20);
-        }
-        if (boss.stateT > 1.4 || boss.hitWall) {
-          if (boss.hitWall) {
-            FX.shake(0.8);
-            Sound.clang();
-            Sound.explosion(0.8);
-            boss.vent = 3.2;
-            Sound.hiss();
-          }
-          boss.state = 'chase';
-          boss.cd = 2.2;
-        }
-      }
-      break;
-  }
+  } else if (boss.state === 'chase') {
+    go.speed = d.speed * (phase2 ? 1.3 : 1);
+    if (dist < 5) go.speed = 0;
+    if (boss.cd <= 0) chooseMove(boss, toP, dist, phase2);
+  } else if (boss.state === 'windup') windup(boss, toP, phase2);
+  else if (boss.state === 'attack') ATTACKS[boss.mode](boss, dt, dist, phase2);
   if (boss.state !== 'attack' || boss.mode !== 'spin') {
-    boss.yaw += wrapAngle(wantYaw - boss.yaw) * Math.min(1, (boss.mode === 'charge' && boss.state === 'attack' ? 1.5 : 3) * dt);
+    boss.yaw += wrapAngle(go.face - boss.yaw) * Math.min(1, (boss.mode === 'charge' && boss.state === 'attack' ? 1.5 : 3) * dt);
     boss.group.rotation.y = boss.yaw;
   }
   const md = boss.state === 'attack' && boss.mode === 'charge' ? boss.chargeYaw : toP;
-  boss.vel.x += (Math.sin(md) * want - boss.vel.x) * Math.min(1, 5 * dt);
-  boss.vel.z += (Math.cos(md) * want - boss.vel.z) * Math.min(1, 5 * dt);
+  boss.vel.x += (Math.sin(md) * go.speed - boss.vel.x) * Math.min(1, 5 * dt);
+  boss.vel.z += (Math.cos(md) * go.speed - boss.vel.z) * Math.min(1, 5 * dt);
   boss.integrate(dt);
   // contact push
-  if (dist < d.r + 1.2 && P.pos.y < 5) {
+  if (dist < d.r + 1.2 && Player.pos.y < 5) {
     const k = d.r + 1.2 - dist;
-    P.pos.x += (dx / (dist || 1)) * k;
-    P.pos.z += (dz / (dist || 1)) * k;
+    Player.pos.x += (dx / (dist || 1)) * k;
+    Player.pos.z += (dz / (dist || 1)) * k;
   }
-  // animation
+  animate(boss, dt);
+}
+
+function enrage(boss) {
+  boss.enraged = true;
+  Sound.bossRoar();
+  FX.shake(0.6);
+  Hud.announce('PHASE TWO', 'Pressure critical. Watch the steam.', '#ff2e4d');
+  boss.setFace(FACE.angry);
+  boss.state = 'roar';
+  boss.stateT = 0;
+}
+
+function dropIn(boss, dt) {
+  boss.vel.y -= 30 * dt;
+  boss.pos.y += boss.vel.y * dt;
+  if (boss.pos.y <= 0) {
+    boss.pos.y = 0;
+    boss.state = 'roar';
+    boss.stateT = 0;
+    FX.shake(1);
+    Sound.explosion(1.5);
+    FX.dust(boss.pos.x, boss.pos.z, 30, 3);
+    FX.ring(boss.pos.x, 0.1, boss.pos.z, 0xff2e4d, 12, 0.7);
+    Sound.bossRoar();
+    boss.setFace(FACE.angry);
+  }
+}
+
+function chooseMove(boss, toP, dist, phase2) {
+  const opts = dist < 6.5 ? ['spin', 'slam'] : ['slam', 'beakers', 'beakers', 'summon'];
+  if (phase2 && dist > 7) opts.push('charge');
+  if (Game.enemies.length > 9) opts.splice(opts.indexOf('summon'), opts.includes('summon') ? 1 : 0);
+  let m = pick(opts);
+  if (m === boss.lastMove && Math.random() < 0.6) m = pick(opts);
+  boss.lastMove = m;
+  boss.state = 'windup';
+  boss.mode = m;
+  boss.stateT = 0;
+  boss.chargeYaw = toP;
+  if (m === 'summon') Sound.whistle();
+  else Sound.beep();
+  bossBark(SHOUTS[m]);
+}
+
+function windup(boss, toP, phase2) {
+  const wu = WINDUP[boss.mode] * (phase2 ? 0.8 : 1);
+  if (boss.mode === 'charge' && boss.stateT < wu * 0.7) boss.chargeYaw = toP;
+  if (boss.mode === 'charge') go.face = boss.chargeYaw;
+  if (boss.stateT > wu) {
+    boss.state = 'attack';
+    boss.stateT = 0;
+    boss.hitDone = false;
+    boss.shots = 0;
+  }
+}
+
+function slam(boss, dt, dist, phase2) {
+  if (!boss.hitDone && boss.stateT > 0.1) {
+    boss.hitDone = true;
+    Sound.explosion(1.2);
+    FX.shake(0.7);
+    FX.dust(boss.pos.x, boss.pos.z, 24, 3);
+    const n = phase2 ? 3 : 2;
+    for (let i = 0; i < n; i++) Shockwaves.add(boss.pos.x, boss.pos.z, 13 + i * 2, 26, boss.def.dmg * 0.75, i * 0.45);
+  }
+  if (boss.stateT > 1.0) {
+    boss.state = 'chase';
+    boss.cd = 2.6 * (phase2 ? 0.7 : 1);
+    boss.vent = 2.6;
+    floatText(_v1.set(boss.pos.x, 7.6, boss.pos.z).clone(), 'VENTING! ×2 DMG', 'word', { color: '#ff8a1f', life: 1.4 });
+    Sound.hiss();
+  }
+}
+
+function beakers(boss, dt, dist, phase2) {
+  const total = phase2 ? 7 : 4;
+  if (boss.stateT > boss.shots * 0.22 && boss.shots < total) {
+    boss.shots++;
+    const tx = Player.pos.x + (boss.shots === 1 ? Player.vel.x * 0.6 : rand(-5, 5)),
+      tz = Player.pos.z + (boss.shots === 1 ? Player.vel.z * 0.6 : rand(-5, 5));
+    Projectiles.lob(_v1.set(boss.pos.x, 5.5, boss.pos.z), clamp(tx, -HALF + 2, HALF - 2), clamp(tz, -HALF + 2, HALF - 2), 1.1);
+    Sound.whoosh(0.5);
+  }
+  if (boss.shots >= total && boss.stateT > total * 0.22 + 0.4) {
+    boss.state = 'chase';
+    boss.cd = 2.2 * (phase2 ? 0.7 : 1);
+  }
+}
+
+function summon(boss, dt, dist, phase2) {
+  if (!boss.hitDone) {
+    boss.hitDone = true;
+    const n = phase2 ? 5 : 4;
+    for (let i = 0; i < n; i++) spawnEnemy(i % 2 ? 'intern' : 'tech', true);
+  }
+  if (boss.stateT > 0.8) {
+    boss.state = 'chase';
+    boss.cd = 3;
+  }
+}
+
+function spin(boss, dt, dist) {
+  boss.group.rotation.y += dt * 14;
+  go.face = boss.group.rotation.y;
+  if (Math.random() < dt * 40) {
+    const a = rand(0, TAU);
+    FX.puff(_v1.set(boss.pos.x + Math.cos(a) * 3, 2, boss.pos.z + Math.sin(a) * 3), 0xffffff, 1, 0.8, 4, 0.6);
+  }
+  if (dist < 6 && Player.pos.y < 3 && (boss.spinHitT = (boss.spinHitT || 0) - dt) <= 0) {
+    boss.spinHitT = 0.5;
+    Player.hurt(10, boss, 14);
+  }
+  if (boss.stateT > 1.6) {
+    boss.state = 'chase';
+    boss.cd = 1.8;
+    boss.vent = 1.8;
+    Sound.hiss();
+  }
+}
+
+function charge(boss, dt, dist) {
+  const d = boss.def;
+  go.face = boss.chargeYaw;
+  go.speed = 17;
+  if (!boss.hitDone && dist < d.r + 1.2) {
+    boss.hitDone = true;
+    Player.hurt(d.dmg, boss, 20);
+  }
+  if (boss.stateT > 1.4 || boss.hitWall) {
+    if (boss.hitWall) {
+      FX.shake(0.8);
+      Sound.clang();
+      Sound.explosion(0.8);
+      boss.vent = 3.2;
+      Sound.hiss();
+    }
+    boss.state = 'chase';
+    boss.cd = 2.2;
+  }
+}
+
+function animate(boss, dt) {
   const Pt = boss.parts;
   boss.phase += dt * (1.5 + Math.hypot(boss.vel.x, boss.vel.z) * 1.2);
   const sw = Math.min(1, Math.hypot(boss.vel.x, boss.vel.z) / 3) * 0.35;

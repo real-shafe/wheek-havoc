@@ -4,10 +4,9 @@ import { _v1, _v2 } from '../vectors.js';
 import { scene, camera } from './scene.js';
 import { FX } from './fx.js';
 
-/* eye-laser beams */
 export const Lasers = {
   beams: [],
-  visibleT: 0,
+  shown: false, // fired this frame
   init() {
     for (let i = 0; i < 2; i++) {
       const g = new THREE.Group();

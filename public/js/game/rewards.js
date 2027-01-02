@@ -3,7 +3,6 @@ import { pick } from '../math.js';
 import { _v1, _v2, _v3 } from '../vectors.js';
 import { KILL_WORDS } from '../config/enemies.js';
 import { VIALS } from '../config/upgrades.js';
-import { $ } from '../ui/dom.js';
 import { camera } from '../render/scene.js';
 import { Sound } from '../audio/sound.js';
 import { Screen } from '../render/screen-effects.js';
@@ -51,9 +50,7 @@ export function addXp(v) {
     Game.pending++;
     Game.xpNext = Math.round(Game.xpNext * 1.27 + 6);
     Sound.levelUp();
-    $('lvl').classList.remove('pop');
-    void $('lvl').offsetWidth;
-    $('lvl').classList.add('pop');
+    Hud.replay('lvl', 'pop');
     floatText(
       _v1
         .copy(camera.position)
@@ -72,10 +69,7 @@ export function addCombo() {
   Game.combo++;
   Game.comboT = 2.6;
   Game.stats.bestCombo = Math.max(Game.stats.bestCombo, Game.combo);
-  const c = $('combo');
-  c.classList.remove('bump');
-  void c.offsetWidth;
-  c.classList.add('bump');
+  Hud.replay('combo', 'bump');
   for (const [n, w, col] of COMBO_WORDS)
     if (Game.combo === n) {
       Hud.announce(w, `${n} hit combo · +${Math.floor(n / 10)} seeds`, col, 1.6);

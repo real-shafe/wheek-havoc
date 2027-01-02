@@ -3,7 +3,6 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { _m1 } from '../vectors.js';
 
-/* merge meshes that share a material into one draw call */
 function mergeMeshList(list, toLocal) {
   // list: meshes sharing one material; toLocal: matrix that maps each mesh's world matrix into the target space
   const geos = [];
@@ -18,7 +17,7 @@ function mergeMeshList(list, toLocal) {
   }
   try {
     return mergeGeometries(geos, false);
-  } catch (e) {
+  } catch {
     return null;
   }
 }
@@ -42,7 +41,7 @@ export function consolidate(root, isDyn, cache = null, cacheKey = '') {
       byMat.get(key).push(ch);
     }
     let slot = 0;
-    for (const [key, list] of byMat) {
+    for (const list of byMat.values()) {
       slot++;
       if (list.length < 2) continue;
       const ck = cacheKey && `${cacheKey}:${ci}:${slot}:${list.length}`;

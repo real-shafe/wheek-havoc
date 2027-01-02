@@ -1,11 +1,9 @@
 // The run: which screen we are on, the order things update in, and moving between sectors.
-import { clamp, smooth, dist2, fmtTime } from '../math.js';
+import { dist2 } from '../math.js';
 import { _v1, _v2 } from '../vectors.js';
-import { reducedMotion, isTouch } from '../device.js';
 import { SAVE, persist } from '../save.js';
 import { HALF, SECTORS } from '../config/arena.js';
-import { $ } from '../ui/dom.js';
-import { scene, camera } from '../render/scene.js';
+import { scene } from '../render/scene.js';
 import { Sound } from '../audio/sound.js';
 import { Music } from '../audio/music.js';
 import { clearInput } from '../input/state.js';
@@ -13,7 +11,6 @@ import { World } from '../world/world.js';
 import { FX } from '../render/fx.js';
 import { Paws } from '../render/paws.js';
 import { Lasers } from '../render/lasers.js';
-import { animatePig } from '../render/pig.js';
 import { CameraRig } from '../render/camera-rig.js';
 import { floatText } from '../ui/callouts.js';
 import { Hud } from '../ui/hud.js';
@@ -28,6 +25,7 @@ import { updateWaves } from './waves.js';
 import { lightSet } from '../title/chamber.js';
 import { Title } from '../title/title-screen.js';
 import { requestLock, exitLock } from '../input/pointer-lock.js';
+import { showEnd } from '../ui/end-screen.js';
 
 export const Game = {
   state: 'boot', // then title, intro, play, pause, cards, transition, dying or end
@@ -47,6 +45,7 @@ export const Game = {
   level: 1,
   xpNext: 14,
   pending: 0, // mutations earned but not picked yet
+  choices: null, // the cards on offer
   combo: 0,
   comboT: 0,
 
@@ -62,7 +61,6 @@ export const Game = {
   vacuum: false, // pills fly to the player between waves
 
   // timers
-  introT: 0,
   transT: 0,
   nextSectorIdx: 0,
   endT: 0,
@@ -73,13 +71,7 @@ export const Game = {
     Sound.uiClick();
     if (this.state !== 'title') return;
     this.state = 'intro';
-    this.introT = 0;
-    Title.startFov = camera.fov;
-    Title.startOffset = camera.projectionMatrix.elements.slice(8, 10);
-    // A quick lens push and shutter cut avoids rotating through the hero mesh.
-    Title.startPos = camera.position.clone();
-    document.body.style.cursor = '';
-    $('title').classList.add('hidden');
+    Title.leave();
     requestLock();
     SAVE.runs++;
     persist();
@@ -130,9 +122,7 @@ export const Game = {
     Title.bots = [];
     this.spawnTanks();
     CameraRig.apply();
-    $('title').classList.add('hidden');
-    $('hud').classList.remove('hidden');
-    if (isTouch) $('touch').classList.remove('hidden');
+    Hud.show();
     this.state = 'play';
     this.phase = 'intro';
     this.phaseT = 0;
@@ -160,7 +150,7 @@ export const Game = {
     FX.reset();
     Lasers.hide();
     this.boss = null;
-    $('bossUi').classList.add('hidden');
+    Hud.showBoss(false);
   },
   spawnTanks() {
     this.tanks = this.tanks.filter((t) => {
@@ -184,10 +174,9 @@ export const Game = {
     this.state = 'transition';
     this.transT = 0;
     this.nextSectorIdx = this.sector + 1;
-    $('fade').classList.remove('intro');
-    $('fade').classList.add('on');
+    Hud.curtain(true);
     Sound.whoosh(1.5);
-    $('objective').classList.add('hidden');
+    Hud.objective(null);
   },
   finishTransition() {
     this.clearEntities();
@@ -203,7 +192,7 @@ export const Game = {
     const heal = Math.round(Player.maxHp * 0.35);
     Player.heal(heal);
     this.spawnTanks();
-    $('fade').classList.remove('on');
+    Hud.curtain(false);
     this.state = 'play';
     this.phase = 'intro';
     this.phaseT = 0;
@@ -245,20 +234,8 @@ export const Game = {
     SAVE.bestKills = Math.max(SAVE.bestKills, this.stats.kills);
     SAVE.bestSector = Math.max(SAVE.bestSector, this.sector + (won ? 1 : 0));
     persist();
-    $('endKick').textContent = won ? 'ESCAPE COMPLETE' : 'RUN ENDED';
-    $('endTitle').innerHTML = won ? 'ESCAPED THE <span>LAB.</span>' : 'BACK TO THE <span>CAGE.</span>';
-    $('endCopy').textContent = won ? 'All four sectors cleared. Seeds banked.' : 'Recaptured. Your collected seeds have been banked.';
-    $('runStats').innerHTML = [
-      [fmtTime(this.time), 'TIME AT LARGE'],
-      [this.stats.kills, 'ROBOTS RETIRED'],
-      [this.stats.bestCombo, 'BEST COMBO'],
-      [`+${seeds}`, 'SEEDS BANKED'],
-    ]
-      .map(([b, s]) => `<div><b>${b}</b><span>${s}</span></div>`)
-      .join('');
-    $('end').classList.remove('hidden');
-    $('hud').classList.add('hidden');
-    $('touch').classList.add('hidden');
+    Hud.hide();
+    showEnd(won, seeds);
     Music.setIntensity(0);
     Sound.muffle(true);
     if (won) Sound.levelUp();
@@ -274,27 +251,10 @@ export const Game = {
       return;
     }
     if (this.state === 'intro') {
-      this.introT += rdt;
-      const k = reducedMotion.matches ? 1 : smooth(clamp(this.introT / 0.44, 0, 1));
-      animatePig(this.pig, rdt, (Title.t += rdt));
-      camera.position.copy(Title.startPos);
-      camera.position.z += 1.15 * k;
-      camera.fov = Title.startFov * (1 - 0.19 * k);
-      Title.offsetLens(-Title.startOffset[0] * (1 - k), -Title.startOffset[1] * (1 - k));
-      const curtain = $('fade');
-      curtain.style.transition = 'none';
-      curtain.style.opacity = smooth(clamp((k - 0.38) / 0.48, 0, 1));
-      if (k >= 1) {
-        camera.rotation.set(0, 0, 0);
-        camera.fov = SAVE.settings.fov;
-        camera.updateProjectionMatrix();
-        this.beginPlay();
-        CameraRig.update(0);
-        Paws.update(0, Player);
-        curtain.classList.add('intro');
-        curtain.style.opacity = '';
-        curtain.style.transition = '';
-      }
+      if (!Title.updateIntro(rdt)) return;
+      this.beginPlay();
+      CameraRig.update(0);
+      Paws.update(0, Player);
       return;
     }
     if (this.state === 'transition') {

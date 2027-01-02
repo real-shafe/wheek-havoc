@@ -9,11 +9,15 @@ export const input = {
   dx: 0,
   dy: 0,
   locked: false,
-  lockFailed: false,
+  lockFailed: false, // the browser refused to capture the mouse: free look instead
+  everLocked: false,
+  promiseLock: false, // this browser's requestPointerLock returns a promise
+  selfExit: false, // we let go of the mouse ourselves, so do not pause
   cursorX: 0.5,
   cursorY: 0.5,
   cursorIn: false,
   touch: { mx: 0, my: 0, punch: false, jumpHeld: false },
+  resetTouch: null, // set by touch.js
 };
 
 export function keyHeld(...codes) {

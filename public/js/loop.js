@@ -17,7 +17,7 @@ function frame(now) {
   Quality.sample(rdt);
   edgeTurn(rdt);
   tick(rdt);
-  Screen.update(rdt);
+  Screen.update(rdt, Quality.level);
   hudT -= rdt;
   if (hudT <= 0) {
     Hud.refresh();
@@ -36,7 +36,7 @@ export function simulate(seconds, each) {
   for (let i = 0; i < seconds * 60; i++) {
     if (each) each(window.__wheek, i);
     tick(1 / 60);
-    Screen.update(1 / 60);
+    Screen.update(1 / 60, Quality.level);
     Hud.refresh();
   }
 }

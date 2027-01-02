@@ -20,6 +20,8 @@ import { explosion } from '../game/blasts.js';
 import { resetCombo } from '../game/rewards.js';
 import { Game } from '../game/game.js';
 
+const RADIUS = 0.42;
+
 export const Player = {
   pos: V3(),
   vel: V3(),
@@ -29,7 +31,11 @@ export const Player = {
   ground: 0,
   onGround: true,
   coyote: 0,
+  // a press counts for a moment, so that one just before landing or recovering is not lost
   jumpBuf: 0,
+  dashBuf: 0,
+  flopBuf: 0,
+  punchBuf: 0,
   airJumps: 0,
   hp: 100,
   maxHp: 100,
@@ -136,20 +142,43 @@ export const Player = {
   },
   update(dt, rdt) {
     if (this.dead) return this.updateDead(rdt);
-    const S = SAVE.settings;
     this.iframes -= dt;
     this.punchCd -= dt;
     this.comboT -= dt;
     this.wheekCd -= dt;
     this.dashing -= dt;
-    // look
+    this.look();
+    this.updateVials(dt, rdt);
+    this.run(dt);
+    this.updateJump(dt);
+    this.updateFlop(dt);
+    this.fall(dt);
+    this.pushRobots();
+    const speed = Math.hypot(this.vel.x, this.vel.z);
+    this.footsteps(dt, speed);
+    this.fight(dt);
+    this.updatePowers(dt, speed);
+  },
+  look() {
+    const S = SAVE.settings;
     const sens = 0.0021 * S.sens;
     this.yaw -= input.dx * sens;
     this.pitch -= input.dy * sens * (S.invertY ? -1 : 1);
     this.pitch = clamp(this.pitch, -1.48, 1.48);
     this.lookDX = input.dx;
     this.lookDY = input.dy;
-    // dash charges
+  },
+  updateVials(dt, rdt) {
+    for (const k in this.vials)
+      if (this.vials[k] > 0) {
+        this.vials[k] -= rdt;
+        if (this.vials[k] <= 0) this.vialEnd(k);
+      }
+    this.giant = damp(this.giant, this.vials.whey > 0 ? 1 : 0, 6, dt);
+    this.eye = 1.25 + this.giant * 2.15;
+  },
+  // Walking and dashing.
+  run(dt) {
     if (this.dashCharges < this.dashMax) {
       this.dashRecharge += dt;
       if (this.dashRecharge >= this.dashTime) {
@@ -157,16 +186,6 @@ export const Player = {
         this.dashCharges++;
       }
     }
-    // vial timers
-    for (const k in this.vials)
-      if (this.vials[k] > 0) {
-        this.vials[k] -= rdt * (k === 'chrono' ? 1 : 1);
-        if (this.vials[k] <= 0) this.vialEnd(k);
-      }
-    this.giant = damp(this.giant, this.vials.whey > 0 ? 1 : 0, 6, dt);
-    this.eye = 1.25 + this.giant * 2.15;
-
-    // movement intent
     let mx = 0,
       mz = 0;
     if (keyHeld('KeyW', 'ArrowUp')) mz -= 1;
@@ -184,7 +203,6 @@ export const Player = {
       cy = Math.cos(this.yaw);
     const wx = mx * cy + mz * sy,
       wz = -mx * sy + mz * cy; // world wish dir
-    // dash
     this.dashBuf = keyPressed('ShiftLeft', 'ShiftRight') || input.touch.dash ? 0.12 : this.dashBuf - dt;
     if (this.dashBuf > 0 && this.dashCharges > 0 && this.dashing <= 0) {
       this.dash(wx, wz);
@@ -210,10 +228,10 @@ export const Player = {
       this.vel.x += (wx * sp - this.vel.x) * blend;
       this.vel.z += (wz * sp - this.vel.z) * blend;
     }
-    // jumping
+  },
+  updateJump(dt) {
     const space = keyPressed('Space') || input.touch.jump;
     input.touch.jump = false;
-    const spaceHeld = keyHeld('Space') || input.touch.jumpHeld;
     if (space) this.jumpBuf = 0.14;
     else this.jumpBuf -= dt;
     this.coyote = this.onGround ? 0.11 : this.coyote - dt;
@@ -227,7 +245,8 @@ export const Player = {
         FX.puff(this.pos, 0xffffff, 5, 0.3, 2);
       }
     }
-    // belly flop
+  },
+  updateFlop(dt) {
     this.flopBuf = keyPressed('KeyC') || input.touch.flop ? 0.18 : this.flopBuf - dt;
     if (this.flopBuf > 0 && !this.onGround && this.pos.y - this.ground > 0.55 && !this.flopping) {
       this.flopBuf = 0;
@@ -242,7 +261,10 @@ export const Player = {
       Sound.squeak();
     }
     input.touch.flop = false;
-    // gravity
+  },
+  // Gravity, then moving and colliding with the arena.
+  fall(dt) {
+    const spaceHeld = keyHeld('Space') || input.touch.jumpHeld;
     let g = 31;
     if (this.vel.y > 0 && !spaceHeld && !this.flopping) g *= 1.9; // short hop when released
     if (this.vials.wings > 0 && spaceHeld && !this.flopping) {
@@ -250,13 +272,11 @@ export const Player = {
       g *= 0.3;
     } else if (this.vials.wings > 0 && this.vel.y < 0) g *= 0.45;
     this.vel.y -= g * dt;
-    // integrate
     const prevY = this.pos.y;
     this.pos.x += this.vel.x * dt;
     this.pos.z += this.vel.z * dt;
     this.pos.y += this.vel.y * dt;
-    const r = 0.42;
-    this.ground = World.resolve(this.pos, r, this.eye + 0.2, 0.45, true);
+    this.ground = World.resolve(this.pos, RADIUS, this.eye + 0.2, 0.45, true);
     const ceil = World.ceilingAbove(this.pos.x, this.pos.z, prevY + this.eye);
     if (this.pos.y + this.eye + 0.15 > ceil) {
       this.pos.y = ceil - this.eye - 0.15;
@@ -283,14 +303,15 @@ export const Player = {
       }
     }
     if (!this.onGround) this.fallStart = Math.max(this.fallStart, this.pos.y);
-    // push against robots
+  },
+  pushRobots() {
     for (const e of Game.enemies) {
       if (e.dead || e.def.fly || e.state === 'drop') continue;
       if (this.pos.y > e.pos.y + e.def.h - 0.3) continue;
       const dx = this.pos.x - e.pos.x,
         dz = this.pos.z - e.pos.z,
         d = Math.hypot(dx, dz),
-        m = r + e.def.r;
+        m = RADIUS + e.def.r;
       if (d < m && d > 1e-4) {
         const push = m - d,
           share = this.giant > 0.5 ? 0.15 : e.type === 'boss' || e.type === 'brute' ? 0.9 : 0.6;
@@ -301,8 +322,8 @@ export const Player = {
         if (this.vials.zoomies > 0 || (this.giant > 0.5 && Math.hypot(this.vel.x, this.vel.z) > 4)) ram(e);
       }
     }
-    // footsteps & bob
-    const hsp = Math.hypot(this.vel.x, this.vel.z);
+  },
+  footsteps(dt, hsp) {
     if (this.onGround && hsp > 1) {
       this.stepDist += hsp * dt;
       this.bobT += hsp * dt;
@@ -314,7 +335,8 @@ export const Player = {
         else Sound.step();
       }
     }
-    // combat
+  },
+  fight(dt) {
     const lmb = input.mouseDown[0] || input.mousePressed[0] || input.touch.punch;
     // A short tap just before recovery ends should still chain into the next punch.
     this.punchBuf = input.mousePressed[0] ? 0.145 : this.punchBuf - dt;
@@ -333,7 +355,8 @@ export const Player = {
     }
     if (input.mousePressed[2] || keyPressed('KeyQ', 'KeyF') || input.touch.wheek) wheek();
     input.touch.wheek = false;
-    // powers
+  },
+  updatePowers(dt, hsp) {
     if (this.vials.tesla > 0) {
       this.teslaT -= dt;
       if (this.teslaT <= 0) {

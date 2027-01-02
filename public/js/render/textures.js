@@ -293,7 +293,7 @@ const furBrown = makeFurTex('#5b3a24', '#2c1a0f', '#8c6040');
 export const splatTex = canvasTex(
   128,
   128,
-  (g, w, h) => {
+  (g) => {
     g.fillStyle = '#fff';
     g.beginPath();
     g.arc(64, 64, 30, 0, TAU);

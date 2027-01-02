@@ -4,7 +4,6 @@ import { damp } from '../math.js';
 import { _c1 } from '../vectors.js';
 import { reducedMotion } from '../device.js';
 import { bloomPass, finalPass } from './passes.js';
-import { Quality } from './quality.js';
 import { FX } from './fx.js';
 import { CameraRig } from './camera-rig.js';
 import { Player } from '../player/player.js';
@@ -21,7 +20,8 @@ export const Screen = {
     this.flashCol.set(color);
     this.flashAmt = Math.max(this.flashAmt, amt);
   },
-  update(rdt) {
+  // Writes the effects into the final shader. `quality` is the graphics level, 0 to 2.
+  update(rdt, quality) {
     const P = Player,
       u = finalPass.uniforms;
     this.chroma = damp(this.chroma, 0, 6, rdt);
@@ -72,7 +72,7 @@ export const Screen = {
     u.uFlash.value = this.flashAmt * 0.6;
     u.uFlashCol.value.copy(this.flashCol);
     // Miniature diorama tilt-shift depth-of-field (keeps Subject 007 + combat ring sharp in 3rd-person!)
-    const tiltEnabled = Quality.level >= 1 && !reducedMotion.matches;
+    const tiltEnabled = quality >= 1 && !reducedMotion.matches;
     const isThird = Game.state !== 'title' && CameraRig.mode === 'third';
     u.uTiltFocus.value = Game.state === 'title' ? 0.44 : isThird ? 0.38 : 0.52;
     u.uTiltBand.value = Game.state === 'title' ? 0.25 : isThird ? 0.24 : 0.22;

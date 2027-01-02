@@ -20,6 +20,34 @@ export const Hud = {
   seenHints: new Set(),
   hurtArc: 0,
 
+  show() {
+    $('hud').classList.remove('hidden');
+    if (isTouch) $('touch').classList.remove('hidden');
+  },
+  hide() {
+    $('hud').classList.add('hidden');
+    $('touch').classList.add('hidden');
+  },
+  showBoss(on) {
+    $('bossUi').classList.toggle('hidden', !on);
+  },
+  // Where to go next, with an arrow to the exit. null hides it.
+  objective(text) {
+    $('objective').classList.toggle('hidden', !text);
+    if (text) $('objTxt').textContent = text;
+  },
+  // Covers the screen between two sectors.
+  curtain(closed) {
+    if (closed) $('fade').classList.remove('intro');
+    $('fade').classList.toggle('on', closed);
+  },
+  // Starts a CSS animation again from the beginning.
+  replay(id, name) {
+    const el = $(id);
+    el.classList.remove(name);
+    void el.offsetWidth;
+    el.classList.add(name);
+  },
   hitmark(crit) {
     const h = $('hitmark');
     h.className = 'hitmark';
@@ -27,21 +55,15 @@ export const Hud = {
     h.className = 'hitmark on' + (crit ? ' crit' : '');
   },
   announce(t1, t2, color = '#fff3d6', dur = 2.4) {
-    const a = $('announce');
     $('a1').textContent = t1;
     $('a2').textContent = t2 || '';
-    a.style.setProperty('--ac', color);
-    a.style.setProperty('--ad', dur + 's');
-    a.classList.remove('on');
-    void a.offsetWidth;
-    a.classList.add('on');
+    $('announce').style.setProperty('--ac', color);
+    $('announce').style.setProperty('--ad', dur + 's');
+    this.replay('announce', 'on');
   },
   shout(t) {
-    const s = $('shout');
-    s.textContent = t;
-    s.classList.remove('on');
-    void s.offsetWidth;
-    s.classList.add('on');
+    $('shout').textContent = t;
+    this.replay('shout', 'on');
   },
   hint(text, dur, key) {
     if (key && (this.seenHints.has(key) || (SAVE.hints || []).includes(key))) return;

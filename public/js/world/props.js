@@ -255,7 +255,7 @@ export function eyewashStation(world, x, z, rot) {
   grp.add(mesh(geo.cyl, M.chrome, 0.1, 8.6, 0.1, -0.5, 4.3, -0.4));
   grp.add(mesh(geo.cyl, safeGreen, 0.62, 0.26, 0.62, -0.5, 2.8, 0.15));
   grp.add(mesh(geo.cone, safeGreen, 0.54, 0.46, 0.54, -0.5, 8.3, 0.35));
-  grp.add(mesh(geo.torus, M.yellow || toyMat(0xffd23f, { clearcoat: 0.95 }), 0.22, 0.22, 0.22, 0.05, 6.2, 0.2));
+  grp.add(mesh(geo.torus, toyMat(0xffd23f, { clearcoat: 0.95 }), 0.22, 0.22, 0.22, 0.05, 6.2, 0.2));
   // Red glossy biohazard foot-pedal waste bin beside it
   grp.add(mesh(roundedPart, M.red, 1.25, 1.75, 1.15, 1.1, 0.88, 0.1));
   grp.add(mesh(roundedPart, M.dark, 1.32, 0.18, 1.22, 1.1, 1.82, 0.1));
@@ -501,7 +501,7 @@ export function crate(world, x, z) {
   world.addBox(x, z, s / 2, s / 2, 0, s * 0.85);
 }
 
-export function bossRing(world, S) {
+export function bossRing(world) {
   const g = world.group;
   // central autoclave hatch (decor on floor)
   const ring = mesh(new THREE.TorusGeometry(6, 0.3, 10, 48), M.chrome, 1, 1, 1, 0, 0.05, 0, false);

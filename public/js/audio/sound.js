@@ -33,7 +33,7 @@ export const Sound = (() => {
     }
     try {
       ctx = new (window.AudioContext || window.webkitAudioContext)();
-    } catch (e) {
+    } catch {
       return;
     }
     comp = ctx.createDynamicsCompressor();

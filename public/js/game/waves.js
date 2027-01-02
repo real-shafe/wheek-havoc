@@ -9,10 +9,10 @@ import { HALF } from '../config/arena.js';
 import { ENEMY_TYPES, ENEMY_NAMES } from '../config/enemies.js';
 import { WAVES } from '../config/waves.js';
 import { VIALS } from '../config/upgrades.js';
-import { $ } from '../ui/dom.js';
 import { Sound } from '../audio/sound.js';
 import { Music } from '../audio/music.js';
 import { World } from '../world/world.js';
+import { breachDoors } from '../world/exit.js';
 import { FX } from '../render/fx.js';
 import { Hud } from '../ui/hud.js';
 import { Enemy } from '../entities/enemy.js';
@@ -127,7 +127,7 @@ export function spawnBoss() {
   Game.enemies.push(b);
   Game.boss = b;
   Game.phase = 'boss';
-  $('bossUi').classList.remove('hidden');
+  Hud.showBoss(true);
   Hud.announce('DR. AUTOCLAVE', 'Sector 04 · Sterilization Unit', '#ff3d55', 3);
   Music.setIntensity(2);
   Sound.alarm();
@@ -191,8 +191,7 @@ export function afterCleared() {
     Game.phaseT = 0;
     Game.breachBangs = 0;
     Game.runSeeds += 10;
-    $('objective').classList.remove('hidden');
-    $('objTxt').textContent = 'APPROACH THE NORTH EXIT DOORS';
+    Hud.objective('APPROACH THE NORTH EXIT DOORS');
   } else {
     Game.phase = 'exit';
     Game.phaseT = 0;
@@ -200,8 +199,7 @@ export function afterCleared() {
     Sound.whoosh(0.9);
     Sound.clang();
     Game.runSeeds += 10;
-    $('objective').classList.remove('hidden');
-    $('objTxt').textContent = Game.sector === 3 ? 'DOORS OPEN. WALK NORTH TO ESCAPE.' : 'DOORS OPEN. WALK INTO NEXT SECTOR.';
+    Hud.objective(Game.sector === 3 ? 'DOORS OPEN. WALK NORTH TO ESCAPE.' : 'DOORS OPEN. WALK INTO NEXT SECTOR.');
     Hud.hint('WALK THROUGH THE OPEN CLEANROOM DOORS INTO THE NEXT ROOM', 5, 'door');
   }
 }
@@ -219,7 +217,7 @@ export function triggerHazmatBreach() {
 
 export function finishHazmatBreach() {
   Game.hazmatBreached = true;
-  World.breachDoors();
+  breachDoors(World);
   const brute = new Enemy('brute', 0, -HALF - 2.6, { walkIn: true, hpMul: 1.05, speedMul: 1.05 });
   brute.breaching = true;
   brute.yaw = brute.group.rotation.y = 0;
@@ -232,14 +230,13 @@ export function finishHazmatBreach() {
   Game.phaseT = 0;
   Music.setIntensity(2);
   Hud.announce('HAZMAT HEAVY', 'Doors smashed open — fight or break through!', '#ff3d55', 2.6);
-  $('objective').classList.remove('hidden');
-  $('objTxt').textContent = 'EXIT BREACHED OPEN · HEAD NORTH';
+  Hud.objective('EXIT BREACHED OPEN · HEAD NORTH');
   Hud.hint('HAZMAT BRUTES CHARGE. DASH ASIDE AND LET THEM HIT A WALL, THEN PUNISH', 6, 'brute');
 }
 
 export function onBossDead() {
   Game.boss = null;
-  $('bossUi').classList.add('hidden');
+  Hud.showBoss(false);
   Game.runSeeds += 60;
   for (const e of Game.enemies)
     if (!e.dead) e.damage(9999, { dir: _v1.set(e.pos.x, 0, e.pos.z).normalize(), knock: 10, up: 8, heavy: true });

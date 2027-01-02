@@ -1,7 +1,6 @@
-// A robot: taking damage, dying, and how the ones on foot move and attack.
-// Wasps and the boss have their own files for that.
+// A robot: its state, taking damage and dying. How it moves and attacks is in walker.js, drone.js and boss.js.
 import * as THREE from 'three';
-import { rand, clamp, lerp, damp, easeOutExpo, wrapAngle, dist2, TAU } from '../math.js';
+import { rand, clamp, lerp, damp, easeOutExpo, TAU } from '../math.js';
 import { _v1, _v2 } from '../vectors.js';
 import { HALF } from '../config/arena.js';
 import { ENEMY_TYPES } from '../config/enemies.js';
@@ -12,15 +11,16 @@ import { consolidate } from '../render/merge.js';
 import { Sound } from '../audio/sound.js';
 import { World } from '../world/world.js';
 import { FX } from '../render/fx.js';
-import { floatText, bark } from '../ui/callouts.js';
+import { floatText } from '../ui/callouts.js';
 import { buildModel } from './enemy-models.js';
 import { updateDrone } from './drone.js';
 import { updateBoss, updateBossDeath } from './boss.js';
 import { Gibs } from './gibs.js';
 import { Player } from '../player/player.js';
-import { explosion, slamWave } from '../game/blasts.js';
+import { explosion } from '../game/blasts.js';
 import { onKill } from '../game/rewards.js';
 import { Game } from '../game/game.js';
+import { updateWalker } from './walker.js';
 
 const MAT_FLASH = new THREE.Color(1, 0.59, 0.18);
 let enemyId = 0;
@@ -215,13 +215,21 @@ export class Enemy {
   }
   /* ---------- per-frame */
   update(dt) {
-    const P = Player,
-      d = this.def;
     this.stateT += dt;
     this.flash -= dt;
     this.faceT -= dt;
     this.hitstun -= dt;
     this.bowlCd -= dt;
+    this.animateHit(dt);
+    if (this.state === 'ragdoll') return this.updateRagdoll(dt);
+    if (this.state === 'bossdeath') return updateBossDeath(this, dt);
+    if (this.removed) return;
+    if (this.type === 'boss') updateBoss(this, dt);
+    else if (this.type === 'drone') updateDrone(this, dt);
+    else updateWalker(this, dt);
+  }
+  // Squash, hit flash, burning and chilled tints, face and stars.
+  animateHit(dt) {
     // squash spring
     this.sqv += (-this.sq * 260 - this.sqv * 13) * dt;
     this.sq += this.sqv * dt * 0.06;
@@ -266,198 +274,6 @@ export class Enemy {
       this.starsGroup.visible = this.stun > 0 && !this.dead;
       this.starsGroup.rotation.y += dt * 6;
     }
-
-    if (this.state === 'ragdoll') return this.updateRagdoll(dt);
-    if (this.state === 'bossdeath') return updateBossDeath(this, dt);
-    if (this.removed) return;
-    if (this.type === 'boss') return updateBoss(this, dt);
-    if (this.type === 'drone') return updateDrone(this, dt);
-
-    // ---- ground units
-    const dx = P.pos.x - this.pos.x,
-      dz = P.pos.z - this.pos.z,
-      dist = Math.hypot(dx, dz);
-    const toP = Math.atan2(dx, dz);
-    let want = 0,
-      wantYaw = toP,
-      moveDir = toP;
-    if (this.state === 'drop') {
-      this.vel.y -= 38 * dt;
-      this.pos.y += this.vel.y * dt;
-      this.group.rotation.y = this.yaw = toP;
-      if (this.pos.y <= this.ground) {
-        this.pos.y = this.ground;
-        this.state = 'chase';
-        this.stateT = 0;
-        this.sqv = -14;
-        this.vel.set(0, 0, 0);
-        FX.dust(this.pos.x, this.pos.z, this.type === 'brute' ? 16 : 8, 1.2);
-        FX.ring(this.pos.x, 0.06, this.pos.z, 0xffffff, this.type === 'brute' ? 4 : 2.2, 0.35);
-        if (dist < 14) {
-          FX.shake(this.type === 'brute' ? 0.35 : 0.08);
-          Sound.land(this.type === 'brute' ? 1.5 : 0.6);
-        }
-        if (Math.random() < 0.3) bark(this);
-      }
-      return;
-    }
-    const stunned = this.stun > 0 || this.hitstun > 0;
-    if (this.stun > 0) this.stun -= dt;
-    this.cd -= dt;
-    this.hopCd = (this.hopCd || 0) - dt;
-    const vReach = d.h + 0.7;
-    if (!stunned) {
-      if (this.state === 'chase') {
-        // surround the player instead of queueing
-        const perched = P.pos.y > this.pos.y + 0.55;
-        const flankAng = !perched && dist > 3.2 ? this.flank * clamp((dist - 3) / 6, 0, 1) * 0.9 : 0;
-        moveDir = toP + flankAng;
-        want = d.speed * this.speedMul * (this.chill > 0 ? 0.45 : 1);
-        if (this.type === 'brute' && dist < 11 && dist > 4 && this.cd <= 0 && !perched) {
-          this.state = 'windup';
-          this.stateT = 0;
-          this.mode = 'charge';
-          this.chargeYaw = toP;
-          Sound.beep();
-          FX.puff(this.center, 0xffffff, 4, 0.4, 2);
-        } else if (dist < d.range + 0.3 && this.cd <= 0 && P.pos.y - this.pos.y < vReach && this.pos.y - P.pos.y < 2.2) {
-          this.state = 'windup';
-          this.stateT = 0;
-          this.mode = this.type === 'brute' ? 'slam' : 'swing';
-          Sound.beep();
-        }
-        // Brake before entering the player's camera. Leave a window to read the wind-up.
-        if (dist < d.range + 0.5 && !perched) want *= clamp((dist - d.range * 0.88) / 0.85, 0, 1);
-        if (Math.random() < dt * 0.02) bark(this);
-      } else if (this.state === 'windup') {
-        want = 0;
-        const wu = d.windup * (this.mode === 'charge' ? 1.1 : 1);
-        if (this.mode === 'charge') {
-          if (this.stateT < wu * 0.7) this.chargeYaw = toP;
-          wantYaw = this.chargeYaw;
-          if (Math.random() < dt * 8) FX.dust(this.pos.x, this.pos.z, 2, 0.6);
-        }
-        if (this.stateT > wu) {
-          this.state = this.mode === 'charge' ? 'charge' : 'attack';
-          this.stateT = 0;
-          this.hitDone = false;
-          if (this.mode === 'swing') {
-            this.vel.x += Math.sin(toP) * 2.85;
-            this.vel.z += Math.cos(toP) * 2.85;
-          }
-          if (this.mode === 'charge') {
-            Sound.stomp();
-            FX.shake(0.15);
-          }
-        }
-      } else if (this.state === 'attack') {
-        want = 0;
-        if (!this.hitDone && this.stateT > 0.07) {
-          this.hitDone = true;
-          if (this.mode === 'slam') {
-            slamWave(this.pos.x, this.pos.z, 3.6, d.dmg * 0.8, 0xffc81e);
-            Sound.stomp();
-            FX.shake(0.3);
-          } else {
-            const fwdDot = Math.cos(wrapAngle(toP - this.yaw));
-            if (dist < d.range + 0.9 && fwdDot > 0.2 && P.pos.y - this.pos.y < vReach && this.pos.y - P.pos.y < 2.2) P.hurt(d.dmg, this);
-            Sound.whoosh(0.6);
-          }
-        }
-        if (this.stateT > 0.4) {
-          this.state = 'chase';
-          this.cd = d.cd * rand(0.8, 1.3);
-        }
-      } else if (this.state === 'charge') {
-        moveDir = wantYaw = this.chargeYaw;
-        want = 15;
-        if (Math.random() < dt * 20) FX.dust(this.pos.x, this.pos.z, 1, 0.8);
-        if (!this.hitDone && dist < d.r + 0.9 && Math.abs(P.pos.y - this.pos.y) < 2.5) {
-          this.hitDone = true;
-          P.hurt(d.dmg, this, 16);
-        }
-        for (const e of Game.enemies)
-          if (
-            e !== this &&
-            !e.dead &&
-            e.type !== 'boss' &&
-            dist2(e.pos.x, e.pos.z, this.pos.x, this.pos.z) < d.r + e.def.r + 0.2 &&
-            e.bowlCd <= 0
-          ) {
-            e.bowlCd = 0.5;
-            _v2.set(Math.sin(this.chargeYaw), 0, Math.cos(this.chargeYaw));
-            e.damage(25, { dir: _v2, knock: 14, up: 7, heavy: true, launch: true });
-            Sound.punch(1.2);
-            FX.sparkBurst(e.center, 0xffd23f, 8);
-          }
-        if (this.stateT > 1.3) {
-          this.state = 'chase';
-          this.cd = d.cd;
-        }
-      }
-    }
-    // face direction
-    const turn = this.state === 'charge' ? 2 : stunned ? 0 : 7;
-    this.yaw += wrapAngle(wantYaw - this.yaw) * Math.min(1, turn * dt);
-    this.group.rotation.y = this.yaw;
-    // locomotion
-    const onGround = this.pos.y <= this.ground + 0.01 && this.vel.y <= 0;
-    if (onGround && !stunned) {
-      const perched = this.state === 'chase' && P.pos.y > this.pos.y + 0.55;
-      const aheadBlocked =
-        want > 0 &&
-        World.blocked(this.pos.x + Math.sin(moveDir) * (d.r + 0.8), this.pos.z + Math.cos(moveDir) * (d.r + 0.8), d.r * 0.8, this.pos.y);
-      // Hop right up onto crates, books, cages, or benches when the player perches above!
-      if (perched && this.hopCd <= 0 && (dist < 6.0 || aheadBlocked)) {
-        const dy = clamp(P.pos.y - this.pos.y, 0.8, 5.0);
-        this.vel.y = Math.sqrt(2 * 32 * (dy + 0.85));
-        this.vel.x = Math.sin(toP) * (d.speed * 0.95);
-        this.vel.z = Math.cos(toP) * (d.speed * 0.95);
-        this.hopCd = rand(0.85, 1.45);
-        this.sqv += 10;
-        FX.dust(this.pos.x, this.pos.z, 5, 0.7);
-      } else {
-        let tx = Math.sin(moveDir) * want,
-          tz = Math.cos(moveDir) * want;
-        // obstacle avoidance: feel ahead (skip sidestepping if jumping onto player's perch)
-        if (aheadBlocked && !(perched && dist < 4.5)) {
-          const side = World.blocked(
-            this.pos.x + Math.sin(moveDir + 1) * 1.6,
-            this.pos.z + Math.cos(moveDir + 1) * 1.6,
-            d.r * 0.8,
-            this.pos.y,
-          )
-            ? -1
-            : 1;
-          tx = Math.sin(moveDir + side * 1.3) * want;
-          tz = Math.cos(moveDir + side * 1.3) * want;
-        }
-        const acc = this.state === 'charge' ? 6 : 9;
-        this.vel.x += (tx - this.vel.x) * Math.min(1, acc * dt);
-        this.vel.z += (tz - this.vel.z) * Math.min(1, acc * dt);
-      }
-    } else if (!onGround && !stunned && this.state === 'chase' && P.pos.y > this.pos.y - 0.5) {
-      // Gentle air steering onto the prop top so hops land cleanly on crates/benches
-      this.vel.x = damp(this.vel.x, Math.sin(toP) * d.speed * 0.9, 3.2, dt);
-      this.vel.z = damp(this.vel.z, Math.cos(toP) * d.speed * 0.9, 3.2, dt);
-    } else {
-      const fr = Math.exp(-(onGround ? 7 : 0.6) * dt);
-      this.vel.x *= fr;
-      this.vel.z *= fr;
-    }
-    this.integrate(dt);
-    if (this.state === 'charge' && this.hitWall) {
-      this.state = 'stunned';
-      this.stun = 2.2;
-      this.state = 'chase';
-      this.cd = d.cd + 2.2;
-      FX.shake(0.35);
-      Sound.clang();
-      FX.sparkBurst(this.center, 0xffd23f, 18, 10);
-      floatText(this.center, 'DAZED!', 'word', { color: '#ffd23f' });
-      this.ensureStars();
-    }
-    this.animateBiped(dt, Math.hypot(this.vel.x, this.vel.z), stunned);
   }
   integrate(dt) {
     this.vel.y -= (this.def.fly ? 0 : 32) * dt;

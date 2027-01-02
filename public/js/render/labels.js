@@ -129,7 +129,7 @@ export const bookTex = canvasTex(512, 128, (g, w, h) => {
   }
 });
 
-export const gaugeTex = canvasTex(256, 256, (g, w, h) => {
+export const gaugeTex = canvasTex(256, 256, (g) => {
   g.fillStyle = '#f4f1e6';
   g.beginPath();
   g.arc(128, 128, 120, 0, TAU);
