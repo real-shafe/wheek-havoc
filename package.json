@@ -1,0 +1,26 @@
+{
+  "name": "pipsqueak-peril",
+  "private": true,
+  "type": "module",
+  "description": "A 3D brawler in the browser: a guinea pig escapes a lab full of security robots",
+  "scripts": {
+    "dev": "node scripts/serve.mjs",
+    "test": "node --test tests/logic/*.test.mjs tests/browser/*.test.mjs",
+    "test:logic": "node --test tests/logic/*.test.mjs",
+    "test:browser": "node --test tests/browser/*.test.mjs",
+    "lint": "eslint . && prettier --check .",
+    "format": "prettier --write .",
+    "deploy": "npm run lint && npm test && npx wrangler deploy"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1",
+    "playwright-core": "^1.66.1",
+    "prettier": "^3.10.3",
+    "three": "0.160.0"
+  }
+}

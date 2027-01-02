@@ -1,0 +1,55 @@
+// Size of the arena, and the name and colours of each sector.
+
+export const HALF = 22,
+  WALL_H = 16;
+
+export const SECTORS = [
+  {
+    name: 'VIVARIUM',
+    sub: 'Sector 01 · Containment Wing',
+    floor: ['#69869b', '#4c677c', '#263e56'],
+    accent: '#13dce4',
+    fog: 0x193451,
+    sky: 0xd8f4ff,
+    ground: 0x4a3426,
+    sun: 0xfff0d8,
+    rim: 0x7fe9ff,
+    liquids: [0x7cff6b, 0x5ee0ff, 0xff5fa8],
+  },
+  {
+    name: 'CHEMISTRY',
+    sub: 'Sector 02 · Compound Storage',
+    floor: ['#8a7999', '#635974', '#392b4b'],
+    accent: '#f04edb',
+    fog: 0x362045,
+    sky: 0xeedcff,
+    ground: 0x2f2a1c,
+    sun: 0xffe6f4,
+    rim: 0xb4ff5a,
+    liquids: [0xb4ff3a, 0xff3fd2, 0x9b6bff],
+  },
+  {
+    name: 'ROBOTICS',
+    sub: 'Sector 03 · Assembly Floor',
+    floor: ['#918578', '#726a66', '#483838'],
+    accent: '#ff8a1f',
+    fog: 0x322535,
+    sky: 0xffe8cc,
+    ground: 0x3b2a1a,
+    sun: 0xffd9aa,
+    rim: 0x58c8ff,
+    liquids: [0xffa62b, 0x48d6ff, 0xff4545],
+  },
+  {
+    name: 'STERILIZATION',
+    sub: 'Sector 04 · Autoclave Bay',
+    floor: ['#886679', '#694a59', '#43233a'],
+    accent: '#ff2e4d',
+    fog: 0x462038,
+    sky: 0xffd8d2,
+    ground: 0x3a1e1a,
+    sun: 0xffc9b2,
+    rim: 0xff4d6d,
+    liquids: [0xff3b3b, 0xffb03b, 0xff5fa8],
+  },
+];
