@@ -1,7 +1,10 @@
 // Run with Node and Playwright. Uses an isolated browser profile and the game's 60 Hz simulation.
 const { chromium } = require('playwright');
+const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
+
+const PUBLIC = path.join(__dirname, '../public');
 
 async function boot(browser, touch = false) {
   const page = await browser.newPage({
@@ -9,7 +12,10 @@ async function boot(browser, touch = false) {
     viewport: touch ? {width: 390, height: 844} : {width: 1024, height: 640},
   });
   page.on('pageerror', error => { throw error; });
-  await page.route('http://localhost/', route => route.fulfill({path: path.join(__dirname, '../public/index.html')}));
+  await page.route('http://localhost/**', route => {
+    const file = path.join(PUBLIC, new URL(route.request().url()).pathname.replace(/\/$/, '/index.html'));
+    return fs.existsSync(file) ? route.fulfill({path: file}) : route.fulfill({status: 404});
+  });
   await page.addInitScript(() => {
     let seed = 2;
     Math.random = () => ((seed = (Math.imul(1664525,seed) + 1013904223) >>> 0) / 4294967296);
@@ -19,7 +25,10 @@ async function boot(browser, touch = false) {
     HTMLCanvasElement.prototype.requestPointerLock = () => Promise.reject(new Error('test fallback'));
   });
   await page.goto('http://localhost/');
-  await page.evaluate(() => {
+  await page.evaluate(async () => {
+    const [waves, cards, hud, attacks] = await Promise.all(
+      ['game/waves.js', 'ui/cards.js', 'ui/hud.js', 'player/attacks.js'].map(file => import('/js/' + file)));
+    Object.assign(window.__wheek, {...waves, ...cards, ...hud, ...attacks});
     const { Game,sim } = window.__wheek;
     sim(1.4);
     document.querySelector('#startBtn').click();
@@ -33,7 +42,7 @@ async function inputs(browser) {
   const page = await boot(browser);
   await page.mouse.click(420,310);
   await page.evaluate(() => {
-    const { Player:P, input:I, Game:G, sim } = window.__wheek;
+    const { Player:P, input:I, Game:G, spawnEnemy, sim } = window.__wheek;
     const check = (ok, msg) => { if (!ok) throw new Error(msg); };
     sim(0.04);
     check(P.combo === 1, 'Lost a quick click between frames');
@@ -53,7 +62,7 @@ async function inputs(browser) {
     check(P.dashCharges === 1 && P.dashing > 0, 'Dash did not spend a charge');
     I.pressed.add('KeyQ'); sim(0.1);
     check(P.wheekCd > 0, 'Shout did not go on cooldown');
-    const drone = G.spawnEnemy('drone');
+    const drone = spawnEnemy('drone');
     sim(1);
     check(drone.pos.toArray().every(Number.isFinite), 'Invalid drone position');
   });
@@ -88,15 +97,15 @@ async function touchInputs(browser) {
 async function combatFeedback(browser) {
   const page = await boot(browser);
   const result = await page.evaluate(() => {
-    const {Game:G,Player:P,input:I} = window.__wheek;
+    const {Game:G,Player:P,input:I,Hud,punch} = window.__wheek;
     const enemy = G.enemies[0], cross = document.getElementById('cross');
-    const ready = () => { G.refreshHud(); return cross.classList.contains('in-reach'); };
+    const ready = () => { Hud.refresh(); return cross.classList.contains('in-reach'); };
     const x = P.pos.x, z = P.pos.z;
     for (const e of G.enemies) e.pos.set(x,0,z+5);
     enemy.pos.set(x,0,z-2.5);
     const inReach = ready();
     I.keys.add('KeyS');
-    P.punch();
+    punch();
     const retreat = P.vel.z;
     enemy.pos.z = z-6;
     const far = ready();
@@ -115,7 +124,7 @@ async function combatFeedback(browser) {
 async function deathIsFinal(browser) {
   const page = await boot(browser);
   const result = await page.evaluate(() => {
-    const {Game:G,Player:P,World,sim} = window.__wheek;
+    const {Game:G,Player:P,World,spawnEnemy,spawnBoss,sim} = window.__wheek;
     World.colliders = [];
     const ready = () => {
       G.clearEntities(); G.state = 'play'; G.phase = 'idle'; G.pending = 0;
@@ -125,7 +134,7 @@ async function deathIsFinal(browser) {
     const attack = (e,z,state,more) => Object.assign(e,{hp:20,state,stateT:0,hitDone:false,stun:0,hitstun:0},more) && e.pos.set(0,e.def.fly ? 1.9 : 0,z);
 
     ready();
-    const wasp = G.spawnEnemy('drone');
+    const wasp = spawnEnemy('drone');
     attack(wasp,-2.5,'dive');
     sim(4);
     const hp = P.hp;
@@ -136,7 +145,7 @@ async function deathIsFinal(browser) {
     let brutes = 0;
     for (let i=0;i<12;i++) {
       ready();
-      const brute = G.spawnEnemy('brute');
+      const brute = spawnEnemy('brute');
       attack(brute,-1.8,'charge',{mode:'charge',stateT:1.3,chargeYaw:0});
       sim(4);
       if (brute.dead && brute.removed) brutes++;
@@ -144,7 +153,7 @@ async function deathIsFinal(browser) {
 
     // The boss reaches the player in the same frame that it hits a wall.
     ready();
-    G.spawnBoss();
+    spawnBoss();
     const boss = G.boss;
     attack(boss,-3.2,'attack',{mode:'charge',stateT:0.2,chargeYaw:0,enraged:true,hitWall:true});
     sim(10);
@@ -183,14 +192,14 @@ async function progression(browser) {
 
   // Fast-forward the remaining waves with explicit damage to test only the progression rules.
   const summary = await page.evaluate(async () => {
-    const {Game:G,Player:P,SAVE,sim} = window.__wheek;
+    const {Game:G,Player:P,SAVE,pickCard,sim} = window.__wheek;
     const sectors = new Set(), waves = new Set();
     let boss = false;
     for (let i=0;i<1400 && G.state !== 'end';i++) {
       sectors.add(G.sector);
       if (G.state === 'cards') {
         if (!G.choices) { await new Promise(resolve => setTimeout(resolve,210)); continue; }
-        G.pickCard(0);
+        pickCard(0);
       }
       if (G.phase === 'pre_breach') P.pos.set(0,0,-14);
       if (G.phase === 'exit') P.pos.set(0,0,-26);
