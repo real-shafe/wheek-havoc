@@ -1,7 +1,9 @@
-// One step of game time.
+// Steps of game time.
 import { damp } from '../math.js';
 import { input } from '../input/state.js';
 import { FX } from '../render/fx.js';
+import { Screen } from '../render/screen-effects.js';
+import { Hud } from '../ui/hud.js';
 import { Player } from '../player/player.js';
 import { Game } from './game.js';
 
@@ -22,4 +24,14 @@ export function tick(rdt) {
   input.dy = 0;
   input.pressed.clear();
   input.mousePressed.fill(false);
+}
+
+// Plays at 60 frames a second without drawing, for the tests. `each` runs before every frame.
+export function simulate(seconds, each) {
+  for (let i = 0; i < seconds * 60; i++) {
+    each?.(i);
+    tick(1 / 60);
+    Screen.update(1 / 60, 0);
+    Hud.refresh();
+  }
 }

@@ -1,4 +1,4 @@
-// The frame loop, and the same steps without drawing for the tests.
+// The frame loop.
 import { composer } from './render/postprocessing.js';
 import { Quality } from './render/quality.js';
 import { Screen } from './render/screen-effects.js';
@@ -29,14 +29,4 @@ function frame(now) {
 
 export function startLoop() {
   requestAnimationFrame(frame);
-}
-
-// Plays at 60 frames a second without drawing. `each` runs before every frame.
-export function simulate(seconds, each) {
-  for (let i = 0; i < seconds * 60; i++) {
-    if (each) each(window.__wheek, i);
-    tick(1 / 60);
-    Screen.update(1 / 60, Quality.level);
-    Hud.refresh();
-  }
 }

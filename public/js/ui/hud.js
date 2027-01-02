@@ -41,6 +41,9 @@ export const Hud = {
     if (closed) $('fade').classList.remove('intro');
     $('fade').classList.toggle('on', closed);
   },
+  cameraMode(third) {
+    $('camLbl').textContent = third ? '3RD DIORAMA' : '1ST PERSON';
+  },
   // Starts a CSS animation again from the beginning.
   replay(id, name) {
     const el = $(id);

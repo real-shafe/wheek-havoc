@@ -2,13 +2,13 @@
 import { clamp, damp } from '../math.js';
 import { _v1, _v2, _v3 } from '../vectors.js';
 import { SAVE } from '../save.js';
-import { $ } from '../ui/dom.js';
 import { camera } from './scene.js';
 import { Sound } from '../audio/sound.js';
 import { World } from '../world/world.js';
 import { FX } from './fx.js';
 import { Paws } from './paws.js';
 import { animatePigPlay } from './pig.js';
+import { Hud } from '../ui/hud.js';
 import { Player } from '../player/player.js';
 import { Game } from '../game/game.js';
 
@@ -30,8 +30,7 @@ export const CameraRig = {
       if (Game.pig) Game.pig.visible = third;
       Paws.root.visible = !third;
     }
-    const lbl = $('camLbl');
-    if (lbl) lbl.textContent = third ? '3RD DIORAMA' : '1ST PERSON';
+    Hud.cameraMode(third);
   },
   update(rdt) {
     const P = Player;

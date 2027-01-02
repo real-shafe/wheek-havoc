@@ -288,7 +288,6 @@ function makeFurTex(base, dark, light) {
 
 export const furGinger = makeFurTex('#d9853f', '#8a4a1c', '#f5c38a');
 export const furWhite = makeFurTex('#f2e8da', '#b9a68e', '#ffffff');
-const furBrown = makeFurTex('#5b3a24', '#2c1a0f', '#8c6040');
 
 export const splatTex = canvasTex(
   128,

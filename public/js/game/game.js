@@ -52,8 +52,8 @@ export const Game = {
   // this wave, see waves.js
   phase: 'idle',
   phaseT: 0,
-  queue: [],
-  spawnT: 0, // robots still to drop in
+  queue: [], // robots still to drop in
+  spawnT: 0,
   vialT: 0,
   hazmatBreached: false,
   breachBangs: 0,
@@ -66,6 +66,13 @@ export const Game = {
   endT: 0,
   barkT: 0,
 
+  // Creates what lasts for the whole visit. Title.show() comes next.
+  init() {
+    FX.init();
+    Paws.init();
+    Pickups.init();
+    Lasers.init();
+  },
   startRun() {
     Sound.init();
     Sound.uiClick();
