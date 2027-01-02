@@ -7,7 +7,8 @@
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
-    "run_worker_first": true
+    // The Worker is only here for the redirects. Scripts and styles skip it, which makes them free and unlimited.
+    "run_worker_first": ["/*", "!/js/*", "!/style.css"]
   },
   "routes": [
     { "pattern": "pipsqueak-peril.shafe.dev", "custom_domain": true },
