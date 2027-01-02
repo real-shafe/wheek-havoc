@@ -3139,6 +3139,10 @@ class Enemy {
   }
 
   /* ---------- combat */
+  // Death is final. Reactive Spines can kill an enemy in the middle of its own attack, and the rest of
+  // that update used to move it back to 'chase': it kept attacking, and damage() ignores the dead.
+  get state() { return this._state; }
+  set state(next) { if (!this.dead || next === 'ragdoll' || next === 'bossdeath') this._state = next; }
   get center() { return this._c.set(this.pos.x, this.pos.y + (this.def.fly ? 0 : this.def.h * 0.55), this.pos.z); }
   hitHeight() { return this.def.fly ? this.pos.y : this.pos.y + this.def.h * 0.6; }
   damage(amount, o = {}) {
